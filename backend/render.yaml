@@ -1,10 +1,14 @@
 services:
   - type: web
-    name: backend-api
+    name: flash-usdt-backend
     runtime: node
-    buildCommand: cd backend && npm install && npm run build && mkdir -p dist/token_dev && cp -r ../token_dev/* dist/token_dev/
+    buildCommand: cd backend && npm install && npm run build
     startCommand: node backend/dist/server/server.js
     healthCheckPath: /api/health
+    buildFilter:
+      paths:
+        - backend/**
+        - token_dev/**
     envVars:
       - key: NODE_ENV
         value: production
@@ -12,8 +16,21 @@ services:
         generateValue: true
       - key: DATABASE_URL
         fromDatabase:
-          name: backend-db
+          name: flash-usdt-db
           property: connectionString
 
+  - type: web
+    name: flash-usdt-frontend
+    runtime: static
+    buildCommand: if [ ! -d "$HOME/flutter" ]; then git clone https://github.com/flutter/flutter.git -b stable --depth 1 "$HOME/flutter"; fi && export PATH="$HOME/flutter/bin:$PATH" && cd frontend/my_app && flutter pub get && flutter build web --release
+    staticPublishPath: frontend/my_app/build/web
+    buildFilter:
+      paths:
+        - frontend/my_app/**
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+
 databases:
-  - name: backend-db
+  - name: flash-usdt-db
