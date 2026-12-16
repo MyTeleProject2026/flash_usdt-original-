@@ -1,12 +1,13 @@
 // Import necessary modules
+import "dotenv/config";
 import express, { json } from "express";
 import connectDb from "./config/dbconnection.js";
 import cors from "cors";
-import authRoutes from "./routes/authRoutes.js"
-import tokenRoutes from "./routes/authRoutes.js"
-import {FRONTEND_URL} from "./constants.js"
+import authRoutes from "./routes/authRoutes.js";
+import tokenRoutes from "./routes/tokenRoutes.js";
+import { FRONTEND_URL } from "./constants.js";
 
-// Connect to MongoDB
+// Connect to PostgreSQL
 connectDb();
 
 // Initialize Express app
@@ -16,7 +17,6 @@ const port = process.env.PORT || 3002;
 // Set up JSON middleware
 app.use(json());
 app.use(express.urlencoded({ extended: true }));
-
 
 // Enable CORS
 app.use(
@@ -29,11 +29,11 @@ app.use(
 );
 
 // Use routes
-app.use('/api/auth', authRoutes);
-app.use('/api/token', tokenRoutes);
-app.get("/",(req,res)=>{
+app.use("/api/auth", authRoutes);
+app.use("/api/token", tokenRoutes);
+app.get("/", (req, res) => {
   res.send("server is working");
-})
+});
 
 // Start the server
 app.listen(port, () => {
