@@ -1,16 +1,27 @@
-import { connect as _connect } from "mongoose";
-import dotenv from 'dotenv'
+import pkg from "pg";
+import dotenv from "dotenv";
 
 dotenv.config();
+const { Pool } = pkg;
 
-const connnectDb = async()=>{
-    try{
-        const connect = await _connect(`${process.env.MONGODB_URI}`);
-        console.log("Db connected",connect.connection.host,connect.connection.name);
-    }catch(err){
-        console.log(err);
-        process.exit(1);
-    }
-}
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+});
 
-export default connnectDb;
+pool.on("error", (err) => {
+  console.error("Unexpected Postgres pool error:", err);
+});
+
+const connectDb = async () => {
+  try {
+    const client = await pool.connect();
+    console.log("Db connected:", client.database);
+    client.release();
+  } catch (err) {
+    console.error("DB connection failed:", err);
+    process.exit(1);
+  }
+};
+
+export { pool };
+export default connectDb;
