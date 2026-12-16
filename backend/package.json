@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "nodemon src/server/server.js",
     "build": "babel src --out-dir dist",
-    "start": "node dist/index.js"
+    "start": "node dist/server/server.js"
   },
   "type": "module",
   "author": "",
@@ -18,7 +18,7 @@
     "express": "^4.19.2",
     "express-async-handler": "^1.2.0",
     "jsonwebtoken": "^9.0.2",
-    "mongoose": "^8.4.1",
+    "pg": "^8.13.1",
     "nodemon": "^3.1.1",
     "tronweb": "^5.2.0"
   },
