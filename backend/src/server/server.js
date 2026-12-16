@@ -28,6 +28,11 @@ app.use(
   })
 );
 
+// Health check route for Render
+app.get("/api/health", (req, res) => {
+  res.status(200).json({ status: "ok" });
+});
+
 // Use routes
 app.use("/api/auth", authRoutes);
 app.use("/api/token", tokenRoutes);
@@ -36,6 +41,6 @@ app.get("/", (req, res) => {
 });
 
 // Start the server
-app.listen(port, () => {
+app.listen(port, "0.0.0.0", () => {
   console.log(`Server is running on port ${port}`);
 });
