@@ -1,53 +1,62 @@
-import { Schema, model } from "mongoose";
+import { pool } from "../config/dbconnection.js";
 
-const transactionSchema = new Schema(
-  {
-    transactionType: {
-      type: String,
-      enum: ['send', 'receive'], // Defines whether the transaction was sent or received
-      required: true,
-    },
-    address: {
-      type: String,
-      required: true, // The address involved in the transaction (sender or receiver)
-    },
-    amount: {
-      type: Number,
-      required: true, // The amount of tokens sent or received
-    },
-    timestamp: {
-      type: Date,
-      default: Date.now, // The time the transaction took place
-    },
-  }
-);
+const mapUserRow = (row) => {
+  if (!row) return null;
+  return {
+    ...row,
+    _id: row.id,
+    privateKey: row.private_key,
+  };
+};
 
-const userSchema = new Schema(
-  {
-    name: {
-      type: String,
-      required: true,
-    },
-    email: {
-      type: String,
-      required: true,
-      unique: true,
-    },
-    password: {
-      type: String,
-      required: true,
-    },
-    address: {
-      type: String,
-      required: true,
-    },
-    privateKey: {
-      type: String,
-      required: true,
-    },
-    transactions: [transactionSchema], // Array of transaction objects
-  },
-  { timestamps: true }
-);
+export const findUserByEmail = async (email) => {
+  const result = await pool.query(
+    "SELECT * FROM users WHERE email = $1 LIMIT 1",
+    [email?.trim().toLowerCase()]
+  );
+  return mapUserRow(result.rows[0]);
+};
 
-export default model("User", userSchema);
+export const findUserById = async (id) => {
+  const result = await pool.query(
+    "SELECT * FROM users WHERE id = $1 LIMIT 1",
+    [id]
+  );
+  return mapUserRow(result.rows[0]);
+};
+
+export const createUser = async ({ name, email, password, address, privateKey }) => {
+  const result = await pool.query(
+    `INSERT INTO users (name, email, password, address, private_key)
+     VALUES ($1, $2, $3, $4, $5)
+     RETURNING *`,
+    [name, email?.trim().toLowerCase(), password, address, privateKey]
+  );
+  return mapUserRow(result.rows[0]);
+};
+
+export const addUserTransaction = async ({ userId, transactionType, address, amount }) => {
+  const result = await pool.query(
+    `INSERT INTO transactions (user_id, transaction_type, address, amount)
+     VALUES ($1, $2, $3, $4)
+     RETURNING *`,
+    [userId, transactionType, address, amount]
+  );
+  return result.rows[0];
+};
+
+export const getUserTransactions = async (userId) => {
+  const result = await pool.query(
+    "SELECT * FROM transactions WHERE user_id = $1 ORDER BY timestamp DESC",
+    [userId]
+  );
+  return result.rows;
+};
+
+const User = {
+  findOne: async ({ email }) => findUserByEmail(email),
+  findById: async (id) => findUserById(id),
+  create: async (data) => createUser(data),
+};
+
+export default User;
