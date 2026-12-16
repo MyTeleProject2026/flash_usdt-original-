@@ -1,2 +1,2 @@
-// export const FRONTEND_URL = "http://localhost:3000";
-export const FRONTEND_URL = "*";
+// export const FRONTEND_URL = "https://flash-usdt-flutter-web.onrender.com";
+export const FRONTEND_URL = "https://flash-usdt-flutter-web.onrender.com";
