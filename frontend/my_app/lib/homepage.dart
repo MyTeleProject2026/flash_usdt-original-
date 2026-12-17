@@ -17,6 +17,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String _greetingName = 'Hello, Jade';
   String _balanceText = '\$789,67,00';
   String? _userAddress;
+  String? _privateKey;
   String? _userId;
   String? _token;
   int _selectedTabIndex = 0;
@@ -61,6 +62,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final prefs = await SharedPreferences.getInstance();
     final savedName = prefs.getString('userName');
     final savedAddress = prefs.getString('address');
+    final savedPrivateKey = prefs.getString('privateKey');
     final savedUserId = prefs.getString('userId');
     final savedToken = prefs.getString('token');
 
@@ -70,6 +72,7 @@ class _HomeScreenState extends State<HomeScreen> {
           _greetingName = 'Hello, ${savedName.trim()}';
         }
         _userAddress = savedAddress;
+        _privateKey = savedPrivateKey;
         _userId = savedUserId;
         _token = savedToken;
       });
@@ -77,21 +80,18 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (savedAddress != null && savedAddress.isNotEmpty) {
       try {
-        final uri = Uri.parse('$_baseUrl/api/token/balance')
-            .replace(queryParameters: {'address': savedAddress});
-        final response = await http.get(
-          uri,
+        final response = await http.post(
+          Uri.parse('$_baseUrl/api/token/balance'),
           headers: {
             'Content-Type': 'application/json',
             if (savedToken != null && savedToken.isNotEmpty)
               'Authorization': 'Bearer $savedToken',
           },
+          body: jsonEncode({'address': savedAddress}),
         );
         if (response.statusCode >= 200 && response.statusCode < 300 && mounted) {
           final body = json.decode(response.body);
-          final rawBal = body is Map<String, dynamic>
-              ? (body['balance'] ?? body['data']?['balance'])
-              : null;
+          final rawBal = body is Map<String, dynamic> ? body['balance'] : null;
           if (rawBal != null) {
             setState(() {
               _balanceText = rawBal.toString();
@@ -135,7 +135,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _onReceiveTap() {
     final info = (_userAddress != null && _userAddress!.isNotEmpty)
         ? 'Address: $_userAddress'
-        : 'No address returned yet from backend';
+        : 'No address saved yet from backend';
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(info)));
   }
 
@@ -194,10 +194,9 @@ class _HomeScreenState extends State<HomeScreen> {
         },
         body: jsonEncode({
           'to': to,
-          'recipient': to,
-          'address': to,
           'amount': amount,
-          if (_userAddress != null && _userAddress!.isNotEmpty) 'from': _userAddress,
+          if (_userAddress != null && _userAddress!.isNotEmpty) 'address': _userAddress,
+          if (_privateKey != null && _privateKey!.isNotEmpty) 'privateKey': _privateKey,
         }),
       );
       if (!mounted) return;
