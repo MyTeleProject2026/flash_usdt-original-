@@ -1,8 +1,8 @@
-FROM node:24-slim AS backend-builder
+FROM node:24-slim
 
 WORKDIR /app
 
-# Copy only backend and token_dev for the backend service
+# Copy backend and token_dev for the Web Service
 COPY backend/package*.json ./backend/
 COPY backend/ ./backend/
 COPY token_dev/ ./token_dev/
@@ -19,22 +19,3 @@ ENV PORT=10000
 EXPOSE 10000
 
 CMD ["node", "backend/dist/server/server.js"]
-
-
-FROM ghcr.io/cirruslabs/flutter:stable AS frontend-builder
-
-WORKDIR /app/frontend/my_app
-COPY frontend/my_app/pubspec.* ./
-RUN flutter pub get
-
-COPY frontend/my_app/ .
-RUN flutter build web --release --no-tree-shake-icons
-
-
-FROM nginx:alpine AS frontend-runner
-
-COPY token_dev/ /usr/share/nginx/html/token_dev/
-COPY --from=frontend-builder /app/frontend/my_app/build/web /usr/share/nginx/html/
-
-EXPOSE 80
-CMD ["nginx", "-g", "daemon off;"]
