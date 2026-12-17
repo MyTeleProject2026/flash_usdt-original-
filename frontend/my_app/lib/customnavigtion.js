@@ -24,7 +24,12 @@ export function initCustomNavigation({ bottomNav, onLogout } = {}) {
     }
   }
 
-  function configureHeader({ title = "Flash USDT", showBack = false, onBack = null, showLogout = true } = {}) {
+  function configureHeader({
+    title = "Flash USDT",
+    showBack = false,
+    onBack = null,
+    showLogout = true,
+  } = {}) {
     if (titleEl) titleEl.textContent = title;
 
     if (leadingEl) {
