@@ -1,63 +1,44 @@
-import { authProvider } from "./provider/authprovider.js";
-
-const TAB_CONFIG = [
-  { key: "home", panelId: "tab-panel-home", title: "Home", label: "Home" },
-  { key: "mint-burn", panelId: "tab-panel-mint-burn", title: "Mint & Burn", label: "Mint & Burn" },
-  { key: "allowance", panelId: "tab-panel-allowance", title: "D Transfer", label: "D Transfer" },
-];
-
-export function initBottomNavigation({ onTabSelected } = {}) {
-  let selectedIndex = 0;
-  const navEl = document.getElementById("bottom-nav");
+export function initBottomNavigation({ onTabChange } = {}) {
+  const nav = document.getElementById("bottom-nav");
   const buttons = Array.from(document.querySelectorAll("#bottom-nav .tab-btn"));
+  const panels = {
+    home: document.getElementById("tab-panel-home"),
+    "mint-burn": document.getElementById("tab-panel-mint-burn"),
+    allowance: document.getElementById("tab-panel-allowance"),
+  };
 
-  function applyTab(index, emit = true) {
-    const safeIndex = Math.max(0, Math.min(TAB_CONFIG.length - 1, index));
-    selectedIndex = safeIndex;
-    const current = TAB_CONFIG[selectedIndex];
+  function setActiveTab(tabName) {
+    const resolvedTab = panels[tabName] ? tabName : "home";
 
-    TAB_CONFIG.forEach((tab, idx) => {
-      const panel = document.getElementById(tab.panelId);
+    buttons.forEach((btn) => {
+      const isActive = btn.dataset.tab === resolvedTab;
+      btn.classList.toggle("active", isActive);
+    });
+
+    Object.entries(panels).forEach(([key, panel]) => {
       if (panel) {
-        // IndexedStack equivalent: keep panels mounted and toggle visibility
-        panel.classList.toggle("active-tab", idx === selectedIndex);
+        panel.classList.toggle("active-tab", key === resolvedTab);
       }
     });
 
-    buttons.forEach((btn, idx) => {
-      btn.classList.toggle("active", idx === selectedIndex);
-    });
-
-    if (emit && typeof onTabSelected === "function") {
-      onTabSelected(current);
+    if (typeof onTabChange === "function") {
+      onTabChange(resolvedTab);
     }
-
-    authProvider.emit("nav:tab-changed", {
-      index: selectedIndex,
-      key: current.key,
-      title: current.title,
-    });
   }
 
-  buttons.forEach((btn, idx) => {
-    btn.addEventListener("click", () => applyTab(idx, true));
+  buttons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setActiveTab(btn.dataset.tab);
+    });
   });
 
   function setVisible(visible) {
-    navEl?.classList.toggle("hidden", !visible);
-  }
-
-  function selectByKey(key, emit = true) {
-    const found = TAB_CONFIG.findIndex((t) => t.key === key);
-    if (found !== -1) {
-      applyTab(found, emit);
-    }
+    if (!nav) return;
+    nav.classList.toggle("hidden", !visible);
   }
 
   return {
-    getSelectedIndex: () => selectedIndex,
-    getCurrentTab: () => TAB_CONFIG[selectedIndex],
-    selectByKey,
+    setActiveTab,
     setVisible,
   };
 }
