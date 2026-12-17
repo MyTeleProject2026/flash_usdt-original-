@@ -28,7 +28,7 @@ COPY frontend/my_app/pubspec.* ./
 RUN flutter pub get
 
 COPY frontend/my_app/ .
-RUN flutter build web --release
+RUN flutter build web --release --no-tree-shake-icons
 
 
 FROM nginx:alpine AS frontend-runner
