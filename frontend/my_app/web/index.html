@@ -1,25 +1,209 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-  <base href="$FLUTTER_BASE_HREF">
-
-  <meta charset="UTF-8">
-  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="Flash USDT application frontend.">
-
-  <!-- Mobile & iOS web app meta tags & icons -->
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="Flash USDT">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
-
-  <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png"/>
-
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Flash USDT</title>
-  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="./app.css" />
 </head>
 <body>
-  <script src="flutter_bootstrap.js" async></script>
+  <!-- LOGIN SCREEN (matches login_screen.dart) -->
+  <section id="screen-login" class="screen active">
+    <div class="auth-wrap">
+      <h1 class="app-title">Flash USDT</h1>
+      <form id="login-form">
+        <input id="login-email" class="field-input" type="email" placeholder="Email" required />
+        <input id="login-password" class="field-input" type="password" placeholder="Password" required />
+        <button id="login-btn" class="btn-primary" type="submit">Login</button>
+      </form>
+      <div class="link-row">
+        <span>Don't have an account? </span>
+        <button id="go-create-account-btn" class="link-action" type="button">Create Now</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- CREATE ACCOUNT SCREEN (matches create_account.dart) -->
+  <section id="screen-create-account" class="screen">
+    <div class="auth-wrap">
+      <h1 class="app-title">Create Account</h1>
+      <form id="create-account-form">
+        <input id="reg-name" class="field-input" type="text" placeholder="Name" required />
+        <input id="reg-email" class="field-input" type="email" placeholder="Email" required />
+        <input id="reg-password" class="field-input" type="password" placeholder="Password" required />
+        <button id="reg-submit-btn" class="btn-primary" type="submit">Create Account</button>
+      </form>
+      <div class="link-row">
+        <button id="back-to-login-btn" class="link-action" type="button">Back to Login</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- HOME TAB SCREEN (matches homepage.dart) -->
+  <section id="screen-home" class="screen">
+    <div class="balance-card">
+      <div class="header-row">
+        <h2 id="home-greeting" class="greeting">Hello, Jade</h2>
+        <span class="avatar">J</span>
+      </div>
+      <div class="bal-label">Main Balance &bull; in USD</div>
+      <div id="home-balance" class="bal-value">$789,67,00</div>
+      <div class="action-row">
+        <button id="home-send-btn" class="action-pill" type="button">Send</button>
+        <button id="home-receive-btn" class="action-pill" type="button">Receive</button>
+      </div>
+    </div>
+
+    <div class="sub-tabs">
+      <button id="tab-tokens" class="sub-tab active" type="button">Tokens</button>
+      <button id="tab-flash-usdt" class="sub-tab" type="button">Flash USDT</button>
+    </div>
+
+    <ul id="home-token-list" class="token-list"></ul>
+  </section>
+
+  <!-- MINT & BURN / SWAP TAB SCREEN (matches mintAndBurn.dart) -->
+  <section id="screen-mint-burn" class="screen">
+    <h2 class="page-heading">Mint &amp; Burn</h2>
+
+    <div class="swap-card">
+      <div style="color: rgba(255,255,255,0.72);">From</div>
+      <div class="swap-row">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span id="swap-from-badge" class="token-badge" style="background:#ffb300;">B</span>
+          <strong id="swap-from-symbol">BNB</strong>
+        </div>
+        <span style="color: rgba(255,255,255,0.72);">Bal: 48.9308</span>
+      </div>
+      <div class="swap-row">
+        <strong id="swap-from-amount" style="font-size:1.5rem;">38.50</strong>
+        <span style="color: rgba(255,255,255,0.72);">$14,550.90</span>
+      </div>
+    </div>
+
+    <div class="flip-wrap">
+      <button id="swap-flip-btn" class="flip-btn" type="button" aria-label="Flip tokens">&#8645;</button>
+    </div>
+
+    <div class="swap-card">
+      <div style="color: rgba(255,255,255,0.72);">To</div>
+      <div class="swap-row">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span id="swap-to-badge" class="token-badge" style="background:#2196f3;">E</span>
+          <strong id="swap-to-symbol">ETH</strong>
+        </div>
+        <span style="color: rgba(255,255,255,0.72);">Bal: 48.9308</span>
+      </div>
+      <div class="swap-row">
+        <strong id="swap-to-amount" style="font-size:1.5rem;">38.50</strong>
+        <span style="color: rgba(255,255,255,0.72);">$14,550.90</span>
+      </div>
+    </div>
+
+    <div class="rate-text">1BNB=0.0145ETH</div>
+
+    <button id="swap-submit-btn" class="btn-primary" type="button">Swap</button>
+    <button id="swap-analytics-btn" class="btn-outline" type="button">View Analytics</button>
+  </section>
+
+  <!-- ALLOWANCE / D TRANSFER TAB SCREEN (matches AllowencPage.dart) -->
+  <section id="screen-allowance" class="screen">
+    <h2 class="page-heading">Allowance</h2>
+    <div class="allowance-card">
+      <form id="allowance-form">
+        <input
+          id="allowance-address"
+          class="field-input"
+          type="text"
+          placeholder="Enter Address here.........."
+        />
+        <input
+          id="allowance-amount"
+          class="field-input"
+          type="text"
+          placeholder="Enter Amount"
+        />
+        <button id="allowance-send-btn" class="btn-send" type="submit">Send</button>
+      </form>
+    </div>
+  </section>
+
+  <div id="toast-bar" class="toast-bar"></div>
+
+  <!-- BOTTOM NAVIGATION BAR (matches bottomnavigationbar.dart) -->
+  <nav id="bottom-nav" class="bottom-nav hidden" aria-label="Bottom Navigation">
+    <button class="tab-btn active" data-tab="home" type="button">Home</button>
+    <button class="tab-btn" data-tab="mint-burn" type="button">Mint &amp; Burn</button>
+    <button class="tab-btn" data-tab="allowance" type="button">D Transfer</button>
+  </nav>
+
+  <script type="module">
+    import { authProvider } from "../lib/provider/authprovider.js";
+    import { initLogin } from "../lib/login_screen.js";
+    import { initCreateAccount } from "../lib/create_account.js";
+    import { initHome } from "../lib/homepage.js";
+    import { initMintAndBurn } from "../lib/mintAndBurn.js";
+    import { initAllowancePage } from "../lib/AllowencPage.js";
+
+    const toastEl = document.getElementById("toast-bar");
+    const bottomNav = document.getElementById("bottom-nav");
+    let toastTimer = null;
+
+    function notify(message) {
+      if (!toastEl) return;
+      toastEl.textContent = String(message);
+      toastEl.classList.add("visible");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastEl.classList.remove("visible");
+      }, 4500);
+    }
+
+    function showScreen(screenId, showTabs = false) {
+      document.querySelectorAll(".screen").forEach((s) => s.classList.remove("active"));
+      document.getElementById(screenId)?.classList.add("active");
+      bottomNav?.classList.toggle("hidden", !showTabs);
+    }
+
+    function switchTab(tabKey) {
+      const map = {
+        home: "screen-home",
+        "mint-burn": "screen-mint-burn",
+        allowance: "screen-allowance",
+      };
+      showScreen(map[tabKey] || "screen-home", true);
+      document.querySelectorAll(".tab-btn").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.tab === tabKey);
+      });
+    }
+
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    authProvider.on("token:action-completed", ({ endpoint }) => {
+      notify(`Auto-listener synced after ${endpoint}`);
+    });
+
+    initLogin({
+      onAuthenticated: () => switchTab("home"),
+      onGoCreateAccount: () => showScreen("screen-create-account", false),
+      notify,
+    });
+
+    initCreateAccount({
+      onAccountCreated: () => switchTab("home"),
+      onBackToLogin: () => showScreen("screen-login", false),
+      notify,
+    });
+
+    initHome({
+      notify,
+      onSwitchTab: switchTab,
+    });
+
+    initMintAndBurn({ notify });
+    initAllowancePage({ notify });
+  </script>
 </body>
 </html>
