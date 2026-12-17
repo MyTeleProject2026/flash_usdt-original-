@@ -15,7 +15,7 @@ services:
     runtime: static
     name: flash-usdt-frontend-static
     autoDeploy: true
-    buildCommand: npm --prefix frontend/my_app install && npm --prefix frontend/my_app run build
+    buildCommand: npm --prefix frontend/my_app install && rm -rf frontend/my_app/web/lib && cp -r frontend/my_app/lib frontend/my_app/web/lib && npm --prefix frontend/my_app run build
     staticPublishPath: frontend/my_app/build/web
     routes:
       - type: rewrite
