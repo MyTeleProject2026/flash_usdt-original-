@@ -41,7 +41,7 @@ class _AllowancePageState extends State<AllowancePage> {
 
     try {
       final prefs = await SharedPreferences.getInstance();
-      final String? ownerAddress = prefs.getString('address');
+      final String? address = prefs.getString('address');
       final String? privateKey = prefs.getString('privateKey');
       final String? token = prefs.getString('token');
 
@@ -55,9 +55,8 @@ class _AllowancePageState extends State<AllowancePage> {
         headers: headers,
         body: jsonEncode({
           'spender': spender,
-          'address': spender,
           'amount': amount,
-          if (ownerAddress != null && ownerAddress.isNotEmpty) 'owner': ownerAddress,
+          if (address != null && address.isNotEmpty) 'address': address,
           if (privateKey != null && privateKey.isNotEmpty) 'privateKey': privateKey,
         }),
       );
