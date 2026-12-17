@@ -10,6 +10,18 @@ services:
         value: production
       - key: PORT
         value: 10000
+      - key: TRON_FULL_HOST
+        sync: false
+      - key: USDT_CONTRACT_ADDRESS
+        sync: false
+      - key: FLASH_USDT_CONTRACT_ADDRESS
+        sync: false
+      - key: FLASHUSDT_ADDRESS
+        sync: false
+      - key: FLASHUSDT_ABI
+        sync: false
+      - key: TRON_PRIVATE_KEY
+        sync: false
 
   - type: web
     runtime: static
