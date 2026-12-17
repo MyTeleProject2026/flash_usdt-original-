@@ -34,9 +34,8 @@ class _SwapScreenState extends State<SwapScreen> {
       final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString('token');
       final address = prefs.getString('address');
-      final endpoint = fromToken.toUpperCase() == 'FUSDT' || toToken.toUpperCase() == 'FUSDT'
-          ? (fromToken.toUpperCase() == 'FUSDT' ? '/api/token/burn' : '/api/token/mint')
-          : '/api/token/mint';
+      final privateKey = prefs.getString('privateKey');
+      final endpoint = fromToken.toUpperCase() == 'FUSDT' ? '/api/token/burn' : '/api/token/mint';
 
       final response = await http.post(
         Uri.parse('$_baseUrl$endpoint'),
@@ -45,10 +44,9 @@ class _SwapScreenState extends State<SwapScreen> {
           if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
         },
         body: jsonEncode({
-          'fromToken': fromToken,
-          'toToken': toToken,
           'amount': _amount,
           if (address != null && address.isNotEmpty) 'address': address,
+          if (privateKey != null && privateKey.isNotEmpty) 'privateKey': privateKey,
         }),
       );
 
@@ -73,24 +71,21 @@ class _SwapScreenState extends State<SwapScreen> {
       final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString('token');
       final address = prefs.getString('address');
-      final uri = Uri.parse('$_baseUrl/api/token/balance').replace(
-        queryParameters: {
-          if (address != null && address.isNotEmpty) 'address': address,
-        },
-      );
 
-      final response = await http.get(
-        uri,
+      final response = await http.post(
+        Uri.parse('$_baseUrl/api/token/balance'),
         headers: {
           'Content-Type': 'application/json',
           if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
         },
+        body: jsonEncode({
+          if (address != null && address.isNotEmpty) 'address': address,
+        }),
       );
 
       if (!mounted) return;
-      final parsed = response.body.isNotEmpty ? json.decode(response.body) : {};
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Analytics (${response.statusCode}): ${jsonEncode(parsed)}')),
+        SnackBar(content: Text('Analytics (${response.statusCode}): ${response.body}')),
       );
     } catch (e) {
       if (!mounted) return;
