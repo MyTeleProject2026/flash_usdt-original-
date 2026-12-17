@@ -119,13 +119,13 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                       ),
                 SizedBox(height: 32),
                 isIOS
-                    ? Authprovider.isLoading
+                    ? registrationModel.isLoading
                         ? CupertinoActivityIndicator()
                         : CupertinoButton.filled(
                             onPressed: () => _submitRegister(context, Authprovider, true),
                             child: Text('Create Account'),
                           )
-                    : Authprovider.isLoading
+                    : registrationModel.isLoading
                         ? CircularProgressIndicator()
                         : ElevatedButton(
                             onPressed: () => _submitRegister(context, Authprovider, false),
