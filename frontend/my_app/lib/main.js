@@ -223,6 +223,12 @@ function initApiBaseUrlConfig() {
             style="padding:3px 8px;font-size:0.72rem;"
           >Clear Filter</button>
           <button
+            id="api-base-url-reset-filters-btn"
+            type="button"
+            class="top-nav-btn"
+            style="padding:3px 8px;font-size:0.72rem;"
+          >Reset Filters</button>
+          <button
             id="api-base-url-errors-only-btn"
             type="button"
             class="top-nav-btn"
@@ -291,6 +297,7 @@ function initApiBaseUrlConfig() {
   const logErrorBadge = bar.querySelector("#api-base-url-log-error-badge");
   const logSearchInput = bar.querySelector("#api-base-url-log-search-input");
   const clearLogSearchBtn = bar.querySelector("#api-base-url-clear-log-search-btn");
+  const resetFiltersBtn = bar.querySelector("#api-base-url-reset-filters-btn");
   const errorsOnlyBtn = bar.querySelector("#api-base-url-errors-only-btn");
   const copyLogBtn = bar.querySelector("#api-base-url-copy-log-btn");
   const exportLogBtn = bar.querySelector("#api-base-url-export-log-btn");
@@ -351,6 +358,22 @@ function initApiBaseUrlConfig() {
     syncErrorsOnlyButton();
     renderLogs();
     notify(errorsOnly ? "Showing health check errors only" : "Showing all health check logs");
+  }
+
+  function resetAllLogFilters() {
+    const hadSearch = Boolean(logSearchQuery || (logSearchInput && logSearchInput.value));
+    const hadErrorsOnly = errorsOnly;
+    if (!hadSearch && !hadErrorsOnly) {
+      return;
+    }
+    logSearchQuery = "";
+    errorsOnly = false;
+    if (logSearchInput) {
+      logSearchInput.value = "";
+    }
+    syncErrorsOnlyButton();
+    renderLogs();
+    notify("Reset health log filters");
   }
 
   function formatLogsAsText() {
@@ -668,6 +691,13 @@ function initApiBaseUrlConfig() {
     renderLogs();
   });
 
+  logSearchInput?.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      resetAllLogFilters();
+    }
+  });
+
   clearLogSearchBtn?.addEventListener("click", () => {
     if (!logSearchQuery && !(logSearchInput && logSearchInput.value)) {
       return;
@@ -681,6 +711,7 @@ function initApiBaseUrlConfig() {
     notify("Cleared log search filter");
   });
 
+  resetFiltersBtn?.addEventListener("click", resetAllLogFilters);
   logErrorBadge?.addEventListener("click", toggleErrorsOnlyFilter);
   errorsOnlyBtn?.addEventListener("click", toggleErrorsOnlyFilter);
 
