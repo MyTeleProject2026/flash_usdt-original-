@@ -1,7 +1,6 @@
 import express from "express";
 import fs from "fs";
 import path from "path";
-import { fileURLToPath } from "url";
 import * as authController from "../controllers/authController.js";
 import * as tokenController from "../controllers/tokenController.js";
 import User, {
@@ -13,12 +12,9 @@ import FlashUSDT from "../utils/FlashUSDT.js";
 
 const router = express.Router();
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
 const flashUsdtArtifactPath = path.resolve(
-  __dirname,
-  "../../../../token_dev/build/contracts/FlashUSDT.json"
+  process.cwd(),
+  "token_dev/build/contracts/FlashUSDT.json"
 );
 
 let flashUsdtArtifact = null;
