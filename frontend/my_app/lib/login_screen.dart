@@ -17,7 +17,8 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _login(BuildContext context) async {
     if (_formKey.currentState!.validate()) {
       _formKey.currentState!.save();
-      final success = await Provider.of<authprovider>(context, listen: false).login();
+      final auth = Provider.of<authprovider>(context, listen: false);
+      final success = await auth.login();
       if (!mounted) return;
       if (success) {
         Navigator.pushReplacement(
@@ -26,7 +27,7 @@ class _LoginScreenState extends State<LoginScreen> {
         );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Login failed')),
+          SnackBar(content: Text(auth.lastError ?? 'Login failed')),
         );
       }
     }
