@@ -6,6 +6,7 @@ import cors from "cors";
 import authRoutes from "./routes/authRoutes.js";
 import tokenRoutes from "./routes/tokenRoutes.js";
 import { FRONTEND_URL } from "./constants.js";
+import unifiedConnectionRoutes from "./routes/unifiedConnectionRoutes.js";
 
 // Connect to PostgreSQL
 connectDb();
@@ -39,6 +40,9 @@ app.use("/api/token", tokenRoutes);
 app.get("/", (req, res) => {
   res.send("server is working");
 });
+
+//unifiedConnectionRoutes
+app.use("/api/connection", unifiedConnectionRoutes);
 
 // Start the server
 app.listen(port, "0.0.0.0", () => {
