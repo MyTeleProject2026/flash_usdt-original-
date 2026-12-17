@@ -2,12 +2,14 @@ import { postJson } from "./all_connections_api.js";
 import { authProvider } from "./provider/authprovider.js";
 
 const DEFAULT_TOKENS = [
-  { addr: "xnbwhbnwuhujqioq", sub: "9.80 FUSDT", val: "$789,67,00" },
-  { addr: "oqodijdinwnoicja", sub: "9.80 FUSDT", val: "$789,67,00" },
-  { addr: "abbdbbdhuwiqwjiq", sub: "9.80 FUSDT", val: "$789,67,00" },
-  { addr: "uquiqqkkieyuchiq", sub: "9.80 FUSDT", val: "$789,67,00" },
-  { addr: "isjhcgcbicbnjhcn", sub: "9.80 FUSDT", val: "$789,67,00" },
-  { addr: "cjsjnmcxkzkmxngq", sub: "9.80 FUSDT", val: "$789,67,00" },
+  { symbol: "FUSDT", addr: "xnbwhbnwuhujqioq", sub: "9.80 FUSDT", val: "$789,67,00" },
+  { symbol: "FUSDT", addr: "oqodijdinwnoicja", sub: "9.80 FUSDT", val: "$789,67,00" },
+  { symbol: "FUSDT", addr: "abbdbbdhuwiqwjiq", sub: "9.80 FUSDT", val: "$789,67,00" },
+  { symbol: "FUSDT", addr: "uquiqqkkieyuchiq", sub: "9.80 FUSDT", val: "$789,67,00" },
+  { symbol: "FUSDT", addr: "isjhcgcbicbnjhcn", sub: "9.80 FUSDT", val: "$789,67,00" },
+  { symbol: "FUSDT", addr: "cjsjnmcxkzkmxngq", sub: "9.80 FUSDT", val: "$789,67,00" },
+  { symbol: "BNB", addr: "bnb_main_wallet_01", sub: "48.9308 BNB", val: "$14,550.90" },
+  { symbol: "ETH", addr: "eth_main_wallet_02", sub: "0.7042 ETH", val: "$14,550.90" },
 ];
 
 export function initHome({ notify, onSwitchTab }) {
@@ -27,14 +29,14 @@ export function initHome({ notify, onSwitchTab }) {
     const rows =
       selectedSubTab === "Tokens"
         ? DEFAULT_TOKENS
-        : DEFAULT_TOKENS.filter((item) => item.sub.includes("FUSDT"));
+        : DEFAULT_TOKENS.filter((item) => item.symbol === "FUSDT");
 
     listEl.innerHTML = rows
       .map(
         (t) => `
-      <li class="token-item">
+      <li class="token-item" data-token-symbol="${t.symbol}" style="cursor:pointer;">
         <div class="token-left">
-          <span class="token-badge">F</span>
+          <span class="token-badge">${t.symbol[0]}</span>
           <div>
             <div>${t.addr}</div>
             <div style="color: rgba(255,255,255,0.7); font-size: 0.85rem;">${t.sub}</div>
@@ -44,19 +46,26 @@ export function initHome({ notify, onSwitchTab }) {
       </li>`
       )
       .join("");
+
+    listEl.querySelectorAll(".token-item").forEach((row) => {
+      row.addEventListener("click", () => {
+        const symbol = row.dataset.tokenSymbol;
+        authProvider.emit("token:selected", { token: symbol });
+        onSwitchTab("mint-burn");
+      });
+    });
   }
 
   async function fetchLiveBalance(silent = false) {
     const address = authProvider.address || localStorage.getItem("address") || "";
     const token = authProvider.token || localStorage.getItem("token") || "";
-    if (!address) return;
+    if (!address) {
+      if (!silent) notify(`Main Balance: ${liveBalanceText}`);
+      return;
+    }
 
     try {
-      const res = await postJson(
-        "/api/token/balance",
-        { address },
-        token
-      );
+      const res = await postJson("/api/token/balance", { address }, token);
       if (res.ok && typeof res.data === "object" && res.data) {
         const bal = res.data.balance ?? res.data.usdBalance ?? res.data.amount;
         if (bal !== undefined && bal !== null) {
