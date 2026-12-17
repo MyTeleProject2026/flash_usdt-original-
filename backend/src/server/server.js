@@ -5,7 +5,6 @@ import connectDb from "./config/dbconnection.js";
 import cors from "cors";
 import authRoutes from "./routes/authRoutes.js";
 import tokenRoutes from "./routes/tokenRoutes.js";
-import { FRONTEND_URL } from "./constants.js";
 import unifiedConnectionRoutes from "./routes/unifiedConnectionRoutes.js";
 import { FRONTEND_URL, UNIFIED_CONNECTION_PREFIX } from "./constants.js";
 
