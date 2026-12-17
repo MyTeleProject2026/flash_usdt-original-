@@ -82,7 +82,6 @@ function rsEncode(dataBytes, ecLen) {
   return ecc;
 }
 
-// QR Version 1..6 capacities for ECC level L (data codewords, ec codewords per block)
 const QR_VERSIONS = [
   { version: 1, size: 21, dataBytes: 19, ecBytes: 7, align: [] },
   { version: 2, size: 25, dataBytes: 34, ecBytes: 10, align: [6, 18] },
@@ -107,7 +106,6 @@ function buildQrMatrix(text) {
     }
   };
 
-  // Mode 0100 = Byte
   pushBits(0b0100, 4);
   pushBits(utf8.length, 8);
   for (const b of utf8) {
@@ -247,7 +245,6 @@ function buildQrMatrix(text) {
     upward = !upward;
   }
 
-  // Format info for ECC L (01) and mask 0 (000) -> 111011111000100
   const fmtBits = [1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0];
   for (let i = 0; i < 6; i++) grid[i][8] = fmtBits[i];
   grid[7][8] = fmtBits[6];
@@ -313,34 +310,16 @@ function printQrCode(address, svgMarkup) {
         align-items: center;
         text-align: center;
       }
-      h2 {
-        margin: 0 0 16px 0;
-        font-size: 1.2rem;
-      }
-      .qr-box {
-        padding: 12px;
-        border: 1px solid #cbd5e1;
-        border-radius: 12px;
-        display: inline-block;
-      }
-      .addr {
-        margin-top: 16px;
-        max-width: 360px;
-        word-break: break-all;
-        font-family: monospace;
-        font-size: 0.9rem;
-      }
+      h2 { margin: 0 0 16px 0; font-size: 1.2rem; }
+      .qr-box { padding: 12px; border: 1px solid #cbd5e1; border-radius: 12px; display: inline-block; }
+      .addr { margin-top: 16px; max-width: 360px; word-break: break-all; font-family: monospace; font-size: 0.9rem; }
     </style>
   </head>
   <body>
     <h2>Receive Wallet Address</h2>
     <div class="qr-box">${svgMarkup}</div>
     <div class="addr">${safeAddress}</div>
-    <script>
-      window.onload = function () {
-        window.print();
-      };
-    </script>
+    <script>window.onload = function () { window.print(); };</script>
   </body>
 </html>`);
   printWin.document.close();
@@ -348,9 +327,7 @@ function printQrCode(address, svgMarkup) {
 }
 
 function buildQrFileSlug(address = "") {
-  return (address || "wallet")
-    .replace(/[^a-zA-Z0-9_-]/g, "_")
-    .slice(0, 32) || "wallet";
+  return (address || "wallet").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 32) || "wallet";
 }
 
 function triggerDownloadUrl(url, filename) {
@@ -445,7 +422,11 @@ function downloadQrPng(text, address = "", pixelSize = 512) {
 
 async function copyTextToClipboard(text) {
   if (!text) return false;
-  if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+  if (
+    typeof navigator !== "undefined" &&
+    navigator.clipboard &&
+    typeof navigator.clipboard.writeText === "function"
+  ) {
     await navigator.clipboard.writeText(text);
     return true;
   }
@@ -487,7 +468,7 @@ async function copyQrToClipboard(address, svgMarkup) {
         return { status: "image" };
       }
     } catch {
-      // Fall back to copying SVG markup below
+      // Fall back to copying SVG markup
     }
   }
 
@@ -571,21 +552,11 @@ export function initHomePage({ notify, onNavigateTab }) {
         ? renderQrSvg(addr)
         : `<div style="width:156px;height:156px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:0.78rem;opacity:0.75;border:1px dashed rgba(255,255,255,0.35);border-radius:10px;padding:8px;">Save an address to generate QR code</div>`;
     }
-    if (copyQrBtn) {
-      copyQrBtn.disabled = !addr;
-    }
-    if (downloadSvgBtn) {
-      downloadSvgBtn.disabled = !addr;
-    }
-    if (downloadPngBtn) {
-      downloadPngBtn.disabled = !addr;
-    }
-    if (printQrBtn) {
-      printQrBtn.disabled = !addr;
-    }
-    if (shareQrBtn) {
-      shareQrBtn.disabled = !addr;
-    }
+    if (copyQrBtn) copyQrBtn.disabled = !addr;
+    if (downloadSvgBtn) downloadSvgBtn.disabled = !addr;
+    if (downloadPngBtn) downloadPngBtn.disabled = !addr;
+    if (printQrBtn) printQrBtn.disabled = !addr;
+    if (shareQrBtn) shareQrBtn.disabled = !addr;
   }
 
   function ensureReceiveCard() {
@@ -610,9 +581,9 @@ export function initHomePage({ notify, onNavigateTab }) {
         type="text"
         class="field-input"
         style="margin:8px 0 10px 0; padding:9px 12px; font-size:0.88rem;"
-        placeholder="Enter wallet address (e.g., T...)"
+        placeholder="Enter wallet address (e.g., 0x... or T...)"
       />
-      <div class="btn-row">
+      <div class="btn-row" style="display:flex;flex-wrap:wrap;gap:8px;">
         <button id="home-save-address-btn" type="button" class="top-nav-btn" style="background:#2196f3; border-color:#2196f3; padding:8px 14px;">Save Address</button>
         <button id="home-reload-address-btn" type="button" class="top-nav-btn" style="background:#455a64; border-color:#455a64; padding:8px 14px;">Reload</button>
         <button id="home-copy-address-btn" type="button" class="btn-send" style="width:auto; padding:8px 14px; font-size:0.85rem;">Copy Address</button>
@@ -655,7 +626,7 @@ export function initHomePage({ notify, onNavigateTab }) {
 
     card.querySelector("#home-copy-address-btn")?.addEventListener("click", async () => {
       const inputEl = card.querySelector("#home-receive-address-input");
-      const addr = ((inputEl?.value || "").trim()) || getSavedWalletAddress();
+      const addr = (inputEl?.value || "").trim() || getSavedWalletAddress();
       if (!addr) {
         notify("No saved wallet address found");
         return;
@@ -736,9 +707,7 @@ export function initHomePage({ notify, onNavigateTab }) {
     card.querySelector("#home-clear-address-btn")?.addEventListener("click", () => {
       authProvider.setWalletInfo({ address: "" });
       const inputEl = card.querySelector("#home-receive-address-input");
-      if (inputEl) {
-        inputEl.value = "";
-      }
+      if (inputEl) inputEl.value = "";
       refreshReceiveDisplay("", true);
       notify("Cleared saved wallet address");
     });
@@ -787,7 +756,9 @@ export function initHomePage({ notify, onNavigateTab }) {
 
   function syncUserProfile(snapshot = authProvider.snapshot()) {
     const emailName = snapshot.email ? snapshot.email.split("@")[0] : "";
-    const displayName = emailName ? emailName.charAt(0).toUpperCase() + emailName.slice(1) : "Jade";
+    const displayName = emailName
+      ? emailName.charAt(0).toUpperCase() + emailName.slice(1)
+      : "Jade";
     if (greetingEl) greetingEl.textContent = `Hello, ${displayName}`;
 
     if (receiveCardEl && receiveCardEl.style.display !== "none") {
