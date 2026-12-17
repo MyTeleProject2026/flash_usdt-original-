@@ -29,7 +29,7 @@ class AllConnectionsApi {
   static const String mintEndpoint = '$baseUrl/api/token/mint';
   static const String burnEndpoint = '$baseUrl/api/token/burn';
   static const String approveEndpoint = '$baseUrl/api/token/approve';
-  static const String transferFromEndpoint = '$baseUrl/api/token/tranferFrom';
+  static const String transferFromEndpoint = '$baseUrl/api/token/transferFrom';
 
   static Future<String?> getSavedToken() async {
     final prefs = await SharedPreferences.getInstance();
@@ -171,7 +171,7 @@ class AllConnectionsApi {
     );
   }
 
-  // 6. Allowance / D Transfer -> GET /api/token/allowance, POST /api/token/approve, POST /api/token/tranferFrom
+  // 6. Allowance / D Transfer -> GET /api/token/allowance, POST /api/token/approve, POST /api/token/transferFrom
   static Future<http.Response> fetchAllowance({
     required String owner,
     required String spender,
@@ -233,6 +233,6 @@ class AllConnectionsApi {
   static Widget buildAllowanceScreen() => AllowancePage();
   static Widget buildLoginScreen() => LoginScreen();
   static Widget buildCreateAccountScreen() => CreateAccountScreen();
-  static Widget buildCustomNavScreen() => CustomNavScreen();
+  static Widget buildCustomNavScreen() => const CustomNavScreen();
   static authprovider createAuthProvider() => authprovider();
 }
