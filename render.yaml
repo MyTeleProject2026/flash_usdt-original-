@@ -1,0 +1,27 @@
+services:
+  - type: web
+    runtime: docker
+    name: flash-usdt-backend
+    dockerfilePath: ./Dockerfile
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+
+  - type: web
+    runtime: static
+    name: flash-usdt-frontend-static
+    buildCommand: |
+      if ! command -v flutter >/dev/null 2>&1; then
+        git clone https://github.com/flutter/flutter.git -b stable --depth 1 /tmp/flutter
+        export PATH="/tmp/flutter/bin:$PATH"
+      fi
+      cd frontend/my_app
+      flutter pub get
+      flutter build web --release --no-tree-shake-icons
+    staticPublishPath: frontend/my_app/build/web
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
