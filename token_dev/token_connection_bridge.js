@@ -59,7 +59,7 @@ export const TOKEN_DEV_CONNECTION = {
     mint: "https://flash-usdt-i41s.onrender.com/api/token/mint",
     burn: "https://flash-usdt-i41s.onrender.com/api/token/burn",
     approve: "https://flash-usdt-i41s.onrender.com/api/token/approve",
-    transferFrom: "https://flash-usdt-i41s.onrender.com/api/token/transferFrom",
+    //transferFrom: "https://flash-usdt-i41s.onrender.com//api/token/transferFrom",
   },
   contractName: flashUsdtArtifact?.contractName || "FlashUSDT",
   abi: flashUsdtArtifact?.abi || [],
