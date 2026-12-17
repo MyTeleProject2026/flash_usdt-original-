@@ -7,7 +7,6 @@
   <link rel="stylesheet" href="./app.css" />
 </head>
 <body>
-  <!-- LOGIN SCREEN (matches login_screen.dart) -->
   <section id="screen-login" class="screen active">
     <div class="auth-wrap">
       <h1 class="app-title">Flash USDT</h1>
@@ -23,7 +22,6 @@
     </div>
   </section>
 
-  <!-- CREATE ACCOUNT SCREEN (matches create_account.dart) -->
   <section id="screen-create-account" class="screen">
     <div class="auth-wrap">
       <h1 class="app-title">Create Account</h1>
@@ -39,7 +37,6 @@
     </div>
   </section>
 
-  <!-- HOME TAB SCREEN (matches homepage.dart) -->
   <section id="screen-home" class="screen">
     <div class="balance-card">
       <div class="header-row">
@@ -62,22 +59,35 @@
     <ul id="home-token-list" class="token-list"></ul>
   </section>
 
-  <!-- MINT & BURN / SWAP TAB SCREEN (matches mintAndBurn.dart) -->
   <section id="screen-mint-burn" class="screen">
     <h2 class="page-heading">Mint &amp; Burn</h2>
 
     <div class="swap-card">
-      <div style="color: rgba(255,255,255,0.72);">From</div>
+      <div class="swap-row">
+        <span style="color: rgba(255,255,255,0.72);">From</span>
+        <select id="swap-from-select" style="padding:4px 8px; border-radius:8px;">
+          <option value="BNB" selected>BNB</option>
+          <option value="ETH">ETH</option>
+          <option value="FUSDT">FUSDT</option>
+          <option value="USDT">USDT</option>
+        </select>
+      </div>
       <div class="swap-row">
         <div style="display:flex; align-items:center; gap:8px;">
           <span id="swap-from-badge" class="token-badge" style="background:#ffb300;">B</span>
           <strong id="swap-from-symbol">BNB</strong>
         </div>
-        <span style="color: rgba(255,255,255,0.72);">Bal: 48.9308</span>
+        <span id="swap-from-bal" style="color: rgba(255,255,255,0.72);">Bal: 48.9308</span>
       </div>
-      <div class="swap-row">
-        <strong id="swap-from-amount" style="font-size:1.5rem;">38.50</strong>
-        <span style="color: rgba(255,255,255,0.72);">$14,550.90</span>
+      <div class="swap-row" style="gap:12px;">
+        <input
+          id="swap-amount-input"
+          class="field-input"
+          style="margin:0; width:140px; font-weight:700;"
+          type="text"
+          value="38.50"
+        />
+        <span id="swap-from-usd" style="color: rgba(255,255,255,0.72);">$14,550.90</span>
       </div>
     </div>
 
@@ -86,27 +96,34 @@
     </div>
 
     <div class="swap-card">
-      <div style="color: rgba(255,255,255,0.72);">To</div>
+      <div class="swap-row">
+        <span style="color: rgba(255,255,255,0.72);">To</span>
+        <select id="swap-to-select" style="padding:4px 8px; border-radius:8px;">
+          <option value="ETH" selected>ETH</option>
+          <option value="BNB">BNB</option>
+          <option value="FUSDT">FUSDT</option>
+          <option value="USDT">USDT</option>
+        </select>
+      </div>
       <div class="swap-row">
         <div style="display:flex; align-items:center; gap:8px;">
           <span id="swap-to-badge" class="token-badge" style="background:#2196f3;">E</span>
           <strong id="swap-to-symbol">ETH</strong>
         </div>
-        <span style="color: rgba(255,255,255,0.72);">Bal: 48.9308</span>
+        <span id="swap-to-bal" style="color: rgba(255,255,255,0.72);">Bal: 0.7042</span>
       </div>
       <div class="swap-row">
         <strong id="swap-to-amount" style="font-size:1.5rem;">38.50</strong>
-        <span style="color: rgba(255,255,255,0.72);">$14,550.90</span>
+        <span id="swap-to-usd" style="color: rgba(255,255,255,0.72);">$14,550.90</span>
       </div>
     </div>
 
-    <div class="rate-text">1BNB=0.0145ETH</div>
+    <div id="swap-rate-text" class="rate-text">1BNB=0.0145ETH</div>
 
     <button id="swap-submit-btn" class="btn-primary" type="button">Swap</button>
     <button id="swap-analytics-btn" class="btn-outline" type="button">View Analytics</button>
   </section>
 
-  <!-- ALLOWANCE / D TRANSFER TAB SCREEN (matches AllowencPage.dart) -->
   <section id="screen-allowance" class="screen">
     <h2 class="page-heading">Allowance</h2>
     <div class="allowance-card">
@@ -130,7 +147,6 @@
 
   <div id="toast-bar" class="toast-bar"></div>
 
-  <!-- BOTTOM NAVIGATION BAR (matches bottomnavigationbar.dart) -->
   <nav id="bottom-nav" class="bottom-nav hidden" aria-label="Bottom Navigation">
     <button class="tab-btn active" data-tab="home" type="button">Home</button>
     <button class="tab-btn" data-tab="mint-burn" type="button">Mint &amp; Burn</button>
