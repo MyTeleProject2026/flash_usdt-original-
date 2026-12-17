@@ -1,29 +1,56 @@
-const BASE_URL = "https://flash-usdt-i41s.onrender.com";
+export const DEFAULT_API_BASE_URL = "https://flash-usdt-i41s.onrender.com";
 
-export async function postJson(path, body = {}, token = "") {
-  const headers = { "Content-Type": "application/json" };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
+export function getApiBaseUrl() {
+  const overrideUrl =
+    (typeof window !== "undefined" && window.__FLASH_USDT_API_URL__) ||
+    (typeof localStorage !== "undefined" && localStorage.getItem("apiBaseUrl")) ||
+    "";
+  return (overrideUrl || DEFAULT_API_BASE_URL).replace(/\/+$/, "");
+}
+
+async function sendRequest(method, endpoint, body = null, token = "") {
+  const baseUrl = getApiBaseUrl();
+  const normalizedPath = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
+  const headers = {
+    "Content-Type": "application/json",
+  };
+
+  const authToken = token || (typeof localStorage !== "undefined" ? localStorage.getItem("token") : "");
+  if (authToken) {
+    headers.Authorization = `Bearer ${authToken}`;
   }
 
-  const response = await fetch(`${BASE_URL}${path}`, {
-    method: "POST",
+  const options = {
+    method,
     headers,
-    body: JSON.stringify(body),
-  });
+  };
 
+  if (body !== null && body !== undefined && method !== "GET" && method !== "HEAD") {
+    options.body = typeof body === "string" ? body : JSON.stringify(body);
+  }
+
+  const response = await fetch(`${baseUrl}${normalizedPath}`, options);
   const rawText = await response.text();
-  let parsed = rawText;
+
+  let data = rawText;
   try {
-    parsed = rawText ? JSON.parse(rawText) : {};
+    data = rawText ? JSON.parse(rawText) : {};
   } catch {
-    parsed = rawText;
+    data = rawText;
   }
 
   return {
     ok: response.ok,
     status: response.status,
-    data: parsed,
+    data,
     rawText,
   };
+}
+
+export function postJson(endpoint, body = {}, token = "") {
+  return sendRequest("POST", endpoint, body, token);
+}
+
+export function getJson(endpoint, token = "") {
+  return sendRequest("GET", endpoint, null, token);
 }
