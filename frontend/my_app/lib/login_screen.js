@@ -7,6 +7,10 @@ export function initLoginScreen({ notify, onLoginSuccess, onGoCreateAccount }) {
   const loginBtn = document.getElementById("login-btn");
   const goCreateBtn = document.getElementById("go-create-account-btn");
 
+  if (emailInput && authProvider.email && !emailInput.value) {
+    emailInput.value = authProvider.email;
+  }
+
   emailInput?.addEventListener("input", (e) => {
     authProvider.updateEmail(e.target.value);
   });
@@ -23,8 +27,16 @@ export function initLoginScreen({ notify, onLoginSuccess, onGoCreateAccount }) {
 
   form?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    authProvider.updateEmail(emailInput?.value || "");
-    authProvider.updatePassword(passwordInput?.value || "");
+    const email = (emailInput?.value || "").trim();
+    const password = passwordInput?.value || "";
+
+    if (!email || !password) {
+      notify("Please enter both email and password");
+      return;
+    }
+
+    authProvider.updateEmail(email);
+    authProvider.updatePassword(password);
 
     if (loginBtn) loginBtn.disabled = true;
     try {
