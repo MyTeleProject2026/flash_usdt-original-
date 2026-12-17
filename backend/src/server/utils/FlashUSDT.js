@@ -6,8 +6,8 @@ import TronWeb from 'tronweb';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// From backend/src/server/utils/ (and backend/dist/server/utils/),
-// go up 4 levels to repo root, then into token_dev/build/contracts/
+ From backend/src/server/utils/ (and backend/dist/server/utils/),
+ go up 4 levels to repo root, then into token_dev/build/contracts/
 const artifactPath = path.resolve(
   __dirname,
   '../../../../token_dev/build/contracts/FlashUSDT.json'
