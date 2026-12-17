@@ -1,269 +1,89 @@
-import 'dart:convert';
-import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform;
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
+import { postJson } from "./all_connections_api.js";
+import { authProvider } from "./provider/authprovider.js";
 
-class SwapScreen extends StatefulWidget {
-  @override
-  _SwapScreenState createState() => _SwapScreenState();
-}
+export function initMintAndBurn({ notify }) {
+  let fromToken = "BNB";
+  let toToken = "ETH";
+  let amount = "38.50";
+  let isSubmitting = false;
 
-class _SwapScreenState extends State<SwapScreen> {
-  static const String _baseUrl = 'https://flash-usdt-i41s.onrender.com';
+  const fromSymbolEl = document.getElementById("swap-from-symbol");
+  const fromBadgeEl = document.getElementById("swap-from-badge");
+  const fromAmountEl = document.getElementById("swap-from-amount");
+  const toSymbolEl = document.getElementById("swap-to-symbol");
+  const toBadgeEl = document.getElementById("swap-to-badge");
+  const toAmountEl = document.getElementById("swap-to-amount");
+  const flipBtn = document.getElementById("swap-flip-btn");
+  const submitBtn = document.getElementById("swap-submit-btn");
+  const analyticsBtn = document.getElementById("swap-analytics-btn");
 
-  String fromToken = 'BNB';
-  String toToken = 'ETH';
-  String _amount = '38.50';
-  bool _isSubmitting = false;
+  function renderSwapState() {
+    if (fromSymbolEl) fromSymbolEl.textContent = fromToken;
+    if (fromBadgeEl) {
+      fromBadgeEl.textContent = fromToken[0] || "B";
+      fromBadgeEl.style.background = fromToken === "BNB" ? "#ffb300" : "#2196f3";
+    }
+    if (fromAmountEl) fromAmountEl.textContent = amount;
 
-  void _flipTokens() {
-    setState(() {
-      final temp = fromToken;
-      fromToken = toToken;
-      toToken = temp;
-    });
+    if (toSymbolEl) toSymbolEl.textContent = toToken;
+    if (toBadgeEl) {
+      toBadgeEl.textContent = toToken[0] || "E";
+      toBadgeEl.style.background = toToken === "BNB" ? "#ffb300" : "#2196f3";
+    }
+    if (toAmountEl) toAmountEl.textContent = amount;
+
+    if (submitBtn) {
+      submitBtn.disabled = isSubmitting;
+      submitBtn.textContent = isSubmitting ? "Processing..." : "Swap";
+    }
   }
 
-  Future<void> _onSwapOrMintBurn() async {
-    if (_isSubmitting) return;
-    setState(() => _isSubmitting = true);
+  flipBtn?.addEventListener("click", () => {
+    const temp = fromToken;
+    fromToken = toToken;
+    toToken = temp;
+    renderSwapState();
+  });
+
+  submitBtn?.addEventListener("click", async () => {
+    if (isSubmitting) return;
+    isSubmitting = true;
+    renderSwapState();
 
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('token');
-      final address = prefs.getString('address');
-      final privateKey = prefs.getString('privateKey');
-      final endpoint = fromToken.toUpperCase() == 'FUSDT' ? '/api/token/burn' : '/api/token/mint';
+      const token = authProvider.token || localStorage.getItem("token") || "";
+      const address = authProvider.address || localStorage.getItem("address") || "";
+      const privateKey = authProvider.privateKey || localStorage.getItem("privateKey") || "";
+      const endpoint =
+        fromToken.toUpperCase() === "FUSDT" ? "/api/token/burn" : "/api/token/mint";
 
-      final response = await http.post(
-        Uri.parse('$_baseUrl$endpoint'),
-        headers: {
-          'Content-Type': 'application/json',
-          if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
-        },
-        body: jsonEncode({
-          'amount': _amount,
-          if (address != null && address.isNotEmpty) 'address': address,
-          if (privateKey != null && privateKey.isNotEmpty) 'privateKey': privateKey,
-        }),
-      );
+      const payload = { amount };
+      if (address) payload.address = address;
+      if (privateKey) payload.privateKey = privateKey;
 
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$endpoint (${response.statusCode}): ${response.body}')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error: $e')),
-      );
+      const res = await postJson(endpoint, payload, token);
+      notify(`${endpoint} (${res.status}): ${res.rawText}`);
+      authProvider.emit("token:action-completed", { endpoint, res });
+    } catch (err) {
+      notify(`Error: ${err.message}`);
     } finally {
-      if (mounted) {
-        setState(() => _isSubmitting = false);
-      }
+      isSubmitting = false;
+      renderSwapState();
     }
-  }
+  });
 
-  Future<void> _onViewAnalytics() async {
+  analyticsBtn?.addEventListener("click", async () => {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('token');
-      final address = prefs.getString('address');
+      const token = authProvider.token || localStorage.getItem("token") || "";
+      const address = authProvider.address || localStorage.getItem("address") || "";
+      const payload = address ? { address } : {};
 
-      final response = await http.post(
-        Uri.parse('$_baseUrl/api/token/balance'),
-        headers: {
-          'Content-Type': 'application/json',
-          if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
-        },
-        body: jsonEncode({
-          if (address != null && address.isNotEmpty) 'address': address,
-        }),
-      );
-
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Analytics (${response.statusCode}): ${response.body}')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Analytics error: $e')),
-      );
+      const res = await postJson("/api/token/balance", payload, token);
+      notify(`Analytics (${res.status}): ${res.rawText}`);
+    } catch (err) {
+      notify(`Analytics error: ${err.message}`);
     }
-  }
+  });
 
-  @override
-  Widget build(BuildContext context) {
-    final bool isIOS = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
-
-    return isIOS
-        ? CupertinoPageScaffold(
-            backgroundColor: const Color.fromARGB(255, 17, 3, 54),
-            navigationBar: const CupertinoNavigationBar(
-              middle: Text('Swap', style: TextStyle(color: Colors.white)),
-              backgroundColor: Color(0xFF1A237E),
-            ),
-            child: _buildContent(),
-          )
-        : Scaffold(
-            appBar: AppBar(
-              title: const Text('Mint & Burn', style: TextStyle(color: Colors.white)),
-              backgroundColor: const Color(0xFF1A237E),
-              centerTitle: true,
-              leading: IconButton(
-                icon: Icon(Icons.arrow_back, color: Colors.white),
-                onPressed: () {
-                  Navigator.pop(context);
-                },
-              ),
-              actions: [
-                IconButton(
-                  icon: Icon(Icons.settings, color: Colors.white),
-                  onPressed: _onViewAnalytics,
-                ),
-              ],
-            ),
-            backgroundColor: const Color.fromARGB(255, 17, 3, 54),
-            body: _buildContent(),
-          );
-  }
-
-  Widget _buildContent() {
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Mint & Burn',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            SizedBox(height: 24),
-            _buildTokenCard('From', fromToken, _amount, '\$14,550.90', '48.9308'),
-            SizedBox(height: 16),
-            Center(
-              child: GestureDetector(
-                onTap: _flipTokens,
-                child: Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: Colors.green,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(Icons.swap_vert, color: Colors.white),
-                ),
-              ),
-            ),
-            SizedBox(height: 16),
-            _buildTokenCard('To', toToken, _amount, '\$14,550.90', '48.9308'),
-            SizedBox(height: 24),
-            Center(
-              child: Text(
-                '1BNB=0.0145ETH',
-                style: TextStyle(color: Colors.white70),
-              ),
-            ),
-            Spacer(),
-            _buildSwapButton(),
-            SizedBox(height: 16),
-            _buildViewAnalyticsButton(),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTokenCard(String label, String token, String amount, String usdValue, String balance) {
-    return Container(
-      padding: EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Color(0xFF303F9F),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: TextStyle(color: Colors.white70)),
-          SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: [
-                  CircleAvatar(
-                    backgroundColor: token == 'BNB' ? Colors.amber : Colors.blue,
-                    child: Text(token[0], style: TextStyle(color: Colors.white)),
-                  ),
-                  SizedBox(width: 8),
-                  Text(token, style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                  Icon(Icons.arrow_drop_down, color: Colors.white),
-                ],
-              ),
-              Text('Bal: $balance', style: TextStyle(color: Colors.white70)),
-            ],
-          ),
-          SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(amount, style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
-              Text(usdValue, style: TextStyle(color: Colors.white70)),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSwapButton() {
-    return Container(
-      width: double.infinity,
-      height: 50,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Colors.blue, Colors.purple],
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-        ),
-        borderRadius: BorderRadius.circular(25),
-      ),
-      child: ElevatedButton(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: Colors.transparent,
-          shadowColor: Colors.transparent,
-        ),
-        onPressed: _isSubmitting ? null : _onSwapOrMintBurn,
-        child: Text(
-          _isSubmitting ? 'Processing...' : 'Swap',
-          style: TextStyle(color: Colors.white, fontSize: 18),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildViewAnalyticsButton() {
-    return Container(
-      width: double.infinity,
-      height: 50,
-      child: OutlinedButton(
-        style: OutlinedButton.styleFrom(
-          side: BorderSide(color: Colors.white),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(25),
-          ),
-        ),
-        onPressed: _onViewAnalytics,
-        child: Text('View Analytics', style: TextStyle(color: Colors.white)),
-      ),
-    );
-  }
+  renderSwapState();
 }
