@@ -1,42 +1,42 @@
 import { authProvider } from "./provider/authprovider.js";
 
-export function initLogin({ onAuthenticated, onGoCreateAccount, notify }) {
+export function initLoginScreen({ notify, onLoginSuccess, onGoCreateAccount }) {
   const form = document.getElementById("login-form");
   const emailInput = document.getElementById("login-email");
   const passwordInput = document.getElementById("login-password");
-  const submitBtn = document.getElementById("login-btn");
+  const loginBtn = document.getElementById("login-btn");
   const goCreateBtn = document.getElementById("go-create-account-btn");
 
-  emailInput?.addEventListener("input", (e) => authProvider.updateEmail(e.target.value));
-  passwordInput?.addEventListener("input", (e) => authProvider.updatePassword(e.target.value));
+  emailInput?.addEventListener("input", (e) => {
+    authProvider.updateEmail(e.target.value);
+  });
+
+  passwordInput?.addEventListener("input", (e) => {
+    authProvider.updatePassword(e.target.value);
+  });
 
   goCreateBtn?.addEventListener("click", () => {
-    onGoCreateAccount();
+    if (typeof onGoCreateAccount === "function") {
+      onGoCreateAccount();
+    }
   });
 
   form?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (authProvider.isLoading) return;
+    authProvider.updateEmail(emailInput?.value || "");
+    authProvider.updatePassword(passwordInput?.value || "");
 
-    const email = (emailInput?.value || "").trim();
-    const password = passwordInput?.value || "";
-    if (!email || !password) {
-      notify("Please enter your email and password");
-      return;
-    }
-
-    authProvider.updateEmail(email);
-    authProvider.updatePassword(password);
-
-    if (submitBtn) submitBtn.disabled = true;
+    if (loginBtn) loginBtn.disabled = true;
     try {
-      const res = await authProvider.login();
-      notify(`Login (${res.status}): ${res.rawText}`);
-      onAuthenticated();
+      await authProvider.login();
+      notify("Logged in successfully");
+      if (typeof onLoginSuccess === "function") {
+        onLoginSuccess(authProvider.snapshot());
+      }
     } catch (err) {
-      notify(`Error: ${err.message}`);
+      notify(err.message || "Login failed");
     } finally {
-      if (submitBtn) submitBtn.disabled = false;
+      if (loginBtn) loginBtn.disabled = false;
     }
   });
 }
