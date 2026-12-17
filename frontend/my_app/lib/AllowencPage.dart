@@ -11,6 +11,8 @@ class AllowancePage extends StatefulWidget {
 }
 
 class _AllowancePageState extends State<AllowancePage> {
+  static const String _baseUrl = 'https://flash-usdt-i41s.onrender.com';
+
   final TextEditingController _addressController = TextEditingController();
   final TextEditingController _amountController = TextEditingController();
   bool _isSending = false;
@@ -49,7 +51,7 @@ class _AllowancePageState extends State<AllowancePage> {
       };
 
       final response = await http.post(
-        Uri.parse('https://flash-usdt-i41s.onrender.com/api/token/approve'),
+        Uri.parse('$_baseUrl/api/token/approve'),
         headers: headers,
         body: jsonEncode({
           'spender': spender,
