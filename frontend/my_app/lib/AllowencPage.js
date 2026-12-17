@@ -1,20 +1,30 @@
 import { postJson } from "./all_connections_api.js";
 import { authProvider } from "./provider/authprovider.js";
 
+function extractAddressString(raw) {
+  if (!raw) return "";
+  if (typeof raw === "string") return raw.trim();
+  if (typeof raw === "object") {
+    if (typeof raw.base58 === "string" && raw.base58.trim()) return raw.base58.trim();
+    if (typeof raw.address === "string" && raw.address.trim()) return raw.address.trim();
+  }
+  return "";
+}
+
 function getSessionAuth() {
   const token =
     authProvider.token ||
     (typeof localStorage !== "undefined" ? localStorage.getItem("token") : "") ||
     "";
-  const fromAddress = (
-    authProvider.address ||
-    (typeof localStorage !== "undefined" ? localStorage.getItem("address") : "") ||
-    ""
-  ).trim();
-  const privateKey = (
+  const rawAddress =
+    authProvider.address ??
+    (typeof localStorage !== "undefined" ? localStorage.getItem("address") : "") ??
+    "";
+  const fromAddress = extractAddressString(rawAddress);
+  const privateKey = String(
     authProvider.privateKey ||
-    (typeof localStorage !== "undefined" ? localStorage.getItem("privateKey") : "") ||
-    ""
+      (typeof localStorage !== "undefined" ? localStorage.getItem("privateKey") : "") ||
+      ""
   ).trim();
 
   return { token, fromAddress, privateKey };
@@ -150,7 +160,7 @@ export function initAllowancePage({ notify }) {
 
   form?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const targetAddress = (addressInput?.value || "").trim();
+    const targetAddress = extractAddressString(addressInput?.value || "");
     const rawAmount = (amountInput?.value || "").trim();
 
     if (!targetAddress || !rawAmount) {
@@ -169,6 +179,12 @@ export function initAllowancePage({ notify }) {
     const mode = modeSelect?.value === "approve" ? "approve" : "transfer";
     const { token, fromAddress, privateKey } = getSessionAuth();
 
+    if (!fromAddress) {
+      notify("Sender wallet address missing; save a wallet address first");
+      setStatus("Missing sender wallet address in session/storage.", true);
+      return;
+    }
+
     if (sendBtn) sendBtn.disabled = true;
     setStatus(`Submitting ${mode === "approve" ? "allowance approval" : "transfer"}...`);
 
@@ -178,8 +194,8 @@ export function initAllowancePage({ notify }) {
         spender: targetAddress,
         amount,
         mode,
+        address: fromAddress,
       };
-      if (fromAddress) payload.address = fromAddress;
       if (privateKey) payload.privateKey = privateKey;
 
       const res = await postJson("/api/token/transfer", payload, token);
