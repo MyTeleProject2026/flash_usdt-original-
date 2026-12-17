@@ -1,119 +1,110 @@
-import { postJson } from "./all_connections_api.js";
+import { getJson } from "./all_connections_api.js";
 import { authProvider } from "./provider/authprovider.js";
 
-const DEFAULT_TOKENS = [
-  { symbol: "FUSDT", addr: "xnbwhbnwuhujqioq", sub: "9.80 FUSDT", val: "$789,67,00" },
-  { symbol: "FUSDT", addr: "oqodijdinwnoicja", sub: "9.80 FUSDT", val: "$789,67,00" },
-  { symbol: "FUSDT", addr: "abbdbbdhuwiqwjiq", sub: "9.80 FUSDT", val: "$789,67,00" },
-  { symbol: "FUSDT", addr: "uquiqqkkieyuchiq", sub: "9.80 FUSDT", val: "$789,67,00" },
-  { symbol: "FUSDT", addr: "isjhcgcbicbnjhcn", sub: "9.80 FUSDT", val: "$789,67,00" },
-  { symbol: "FUSDT", addr: "cjsjnmcxkzkmxngq", sub: "9.80 FUSDT", val: "$789,67,00" },
-  { symbol: "BNB", addr: "bnb_main_wallet_01", sub: "48.9308 BNB", val: "$14,550.90" },
-  { symbol: "ETH", addr: "eth_main_wallet_02", sub: "0.7042 ETH", val: "$14,550.90" },
+const TOKENS_LIST = [
+  { name: "Flash USDT", symbol: "fUSDT", balance: "1,000,000.00", usd: "$1,000,000.00", badge: "F" },
+  { name: "Tether USD", symbol: "USDT", balance: "25,400.00", usd: "$25,400.00", badge: "U" },
+  { name: "BNB", symbol: "BNB", balance: "48.9308", usd: "$18,493.15", badge: "B" },
 ];
 
-export function initHome({ notify, onSwitchTab }) {
+const FLASH_USDT_LIST = [
+  { name: "Flash USDT (TRC20)", symbol: "fUSDT", balance: "1,000,000.00", usd: "$1,000,000.00", badge: "F" },
+];
+
+export function createNotifier() {
+  const toastEl = document.getElementById("toast-bar");
+  let timer = null;
+
+  return function notify(message) {
+    if (!toastEl) return;
+    toastEl.textContent = message;
+    toastEl.classList.add("visible");
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      toastEl.classList.remove("visible");
+    }, 4500);
+  };
+}
+
+export function initHomePage({ notify, onNavigateTab }) {
   const greetingEl = document.getElementById("home-greeting");
   const balanceEl = document.getElementById("home-balance");
-  const listEl = document.getElementById("home-token-list");
-  const tabTokensBtn = document.getElementById("tab-tokens");
-  const tabFlashBtn = document.getElementById("tab-flash-usdt");
   const sendBtn = document.getElementById("home-send-btn");
   const receiveBtn = document.getElementById("home-receive-btn");
+  const tabTokensBtn = document.getElementById("tab-tokens");
+  const tabFlashUsdtBtn = document.getElementById("tab-flash-usdt");
+  const listEl = document.getElementById("home-token-list");
 
-  let selectedSubTab = "Tokens";
-  let liveBalanceText = "$789,67,00";
+  let activeSubTab = "tokens";
 
   function renderTokens() {
     if (!listEl) return;
-    const rows =
-      selectedSubTab === "Tokens"
-        ? DEFAULT_TOKENS
-        : DEFAULT_TOKENS.filter((item) => item.symbol === "FUSDT");
-
+    const rows = activeSubTab === "flash" ? FLASH_USDT_LIST : TOKENS_LIST;
     listEl.innerHTML = rows
       .map(
-        (t) => `
-      <li class="token-item" data-token-symbol="${t.symbol}" style="cursor:pointer;">
-        <div class="token-left">
-          <span class="token-badge">${t.symbol[0]}</span>
-          <div>
-            <div>${t.addr}</div>
-            <div style="color: rgba(255,255,255,0.7); font-size: 0.85rem;">${t.sub}</div>
+        (item) => `
+        <li class="token-item">
+          <div class="token-left">
+            <span class="token-badge">${item.badge}</span>
+            <div>
+              <div><strong>${item.name}</strong></div>
+              <small style="opacity:0.7;">${item.symbol}</small>
+            </div>
           </div>
-        </div>
-        <strong>${t.val}</strong>
-      </li>`
+          <div style="text-align:right;">
+            <div><strong>${item.balance}</strong></div>
+            <small style="opacity:0.7;">${item.usd}</small>
+          </div>
+        </li>
+      `
       )
       .join("");
-
-    listEl.querySelectorAll(".token-item").forEach((row) => {
-      row.addEventListener("click", () => {
-        const symbol = row.dataset.tokenSymbol;
-        authProvider.emit("token:selected", { token: symbol });
-        onSwitchTab("mint-burn");
-      });
-    });
   }
 
-  async function fetchLiveBalance(silent = false) {
-    const address = authProvider.address || localStorage.getItem("address") || "";
-    const token = authProvider.token || localStorage.getItem("token") || "";
-    if (!address) {
-      if (!silent) notify(`Main Balance: ${liveBalanceText}`);
-      return;
-    }
-
-    try {
-      const res = await postJson("/api/token/balance", { address }, token);
-      if (res.ok && typeof res.data === "object" && res.data) {
-        const bal = res.data.balance ?? res.data.usdBalance ?? res.data.amount;
-        if (bal !== undefined && bal !== null) {
-          liveBalanceText = String(bal);
-          if (balanceEl) balanceEl.textContent = liveBalanceText;
-        }
-      }
-      if (!silent) {
-        notify(`/api/token/balance (${res.status}): ${res.rawText}`);
-      }
-    } catch (err) {
-      if (!silent) notify(`Balance error: ${err.message}`);
-    }
+  function syncUserProfile(snapshot = authProvider.snapshot()) {
+    const emailName = snapshot.email ? snapshot.email.split("@")[0] : "";
+    const displayName = emailName ? emailName.charAt(0).toUpperCase() + emailName.slice(1) : "Jade";
+    if (greetingEl) greetingEl.textContent = `Hello, ${displayName}`;
   }
 
   tabTokensBtn?.addEventListener("click", () => {
-    selectedSubTab = "Tokens";
+    activeSubTab = "tokens";
     tabTokensBtn.classList.add("active");
-    tabFlashBtn?.classList.remove("active");
+    tabFlashUsdtBtn?.classList.remove("active");
     renderTokens();
   });
 
-  tabFlashBtn?.addEventListener("click", () => {
-    selectedSubTab = "Flash USDT";
-    tabFlashBtn.classList.add("active");
+  tabFlashUsdtBtn?.addEventListener("click", () => {
+    activeSubTab = "flash";
+    tabFlashUsdtBtn.classList.add("active");
     tabTokensBtn?.classList.remove("active");
     renderTokens();
   });
 
   sendBtn?.addEventListener("click", () => {
-    onSwitchTab("allowance");
+    if (typeof onNavigateTab === "function") {
+      onNavigateTab("allowance");
+    }
   });
 
   receiveBtn?.addEventListener("click", async () => {
-    await fetchLiveBalance(false);
-  });
-
-  authProvider.on("auth:changed", (snap) => {
-    if (greetingEl && snap.userId) {
-      greetingEl.textContent = `Hello, ${snap.userId}`;
+    const addr = authProvider.address || localStorage.getItem("address") || "";
+    if (addr) {
+      notify(`Receive Address: ${addr}`);
     }
-    fetchLiveBalance(true);
+    try {
+      const res = await getJson("/api/health");
+      if (res.ok && balanceEl && res.data && typeof res.data.balance === "string") {
+        balanceEl.textContent = res.data.balance;
+      }
+    } catch {
+      // Keep current display value if health check does not return balance
+    }
   });
 
-  authProvider.on("token:action-completed", () => {
-    fetchLiveBalance(true);
-  });
+  authProvider.on("auth:updated", syncUserProfile);
+  authProvider.on("auth:changed", syncUserProfile);
 
+  syncUserProfile();
   renderTokens();
-  fetchLiveBalance(true);
 }
