@@ -9,13 +9,23 @@ const KEYS = {
 
 class AuthProvider {
   constructor() {
+    this.token = "";
+    this.userId = "";
+    this.address = "";
+    this.privateKey = "";
+    this.email = "";
+    this.password = "";
+    this.isLoading = false;
+    this.loadSavedSession();
+  }
+
+  loadSavedSession() {
     this.token = localStorage.getItem(KEYS.token) || "";
     this.userId = localStorage.getItem(KEYS.userId) || "";
     this.address = localStorage.getItem(KEYS.address) || "";
     this.privateKey = localStorage.getItem(KEYS.privateKey) || "";
-    this.email = "";
-    this.password = "";
-    this.isLoading = false;
+    this._emit("auth:updated", this.snapshot());
+    return this.snapshot();
   }
 
   updateEmail(value) {
