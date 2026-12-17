@@ -20,6 +20,8 @@ services:
       cd frontend/my_app
       flutter pub get
       flutter build web --release --no-tree-shake-icons
+      mkdir -p build/web/token_dev
+      cp -r ../../token_dev/* build/web/token_dev/ 2>/dev/null || true
     staticPublishPath: frontend/my_app/build/web
     routes:
       - type: rewrite
