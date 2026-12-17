@@ -10,7 +10,6 @@ import User, {
   getUserTransactions,
 } from "../models/User.js";
 import FlashUSDT from "../utils/FlashUSDT.js";
-import auth from "../middleware/auth.js";
 
 const router = express.Router();
 
@@ -60,16 +59,16 @@ router.get("/manifest", (req, res) => {
 // Direct pass-throughs to existing auth & token controllers
 router.post("/auth/register", authController.register);
 router.post("/auth/login", authController.login);
-router.get("/token/balance", auth, tokenController.getBalance);
-router.get("/token/allowance", auth, tokenController.getAllowance);
-router.post("/token/transfer", auth, tokenController.transfer);
-router.post("/token/mint", auth, tokenController.mint);
-router.post("/token/burn", auth, tokenController.burn);
-router.post("/token/approve", auth, tokenController.approve);
-router.post("/token/transfer-from", auth, tokenController.transferFrom);
+router.get("/token/balance", tokenController.getBalance);
+router.get("/token/allowance", tokenController.getAllowance);
+router.post("/token/transfer", tokenController.transfer);
+router.post("/token/mint", tokenController.mint);
+router.post("/token/burn", tokenController.burn);
+router.post("/token/approve", tokenController.approve);
+router.post("/token/transfer-from", tokenController.transferFrom);
 
 // PostgreSQL user & transaction history helpers via User.js
-router.get("/user/:userId/overview", auth, async (req, res) => {
+router.get("/user/:userId/overview", async (req, res) => {
   try {
     const user = await findUserById(req.params.userId);
     if (!user) {
@@ -90,7 +89,7 @@ router.get("/user/:userId/overview", auth, async (req, res) => {
   }
 });
 
-router.post("/user/:userId/transactions", auth, async (req, res) => {
+router.post("/user/:userId/transactions", async (req, res) => {
   try {
     const { transactionType, address, amount } = req.body;
     const saved = await addUserTransaction({
