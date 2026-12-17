@@ -17,6 +17,34 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   TextEditingController password = TextEditingController();
 
   @override
+  void dispose() {
+    email.dispose();
+    name.dispose();
+    password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submitRegister(BuildContext context, authprovider Authprovider, bool isIOS) async {
+    try {
+      await Authprovider.register(name.text.trim(), email.text.trim(), password.text);
+      if (!context.mounted) return;
+      if (isIOS) {
+        Get.to(() => HomePage());
+      } else {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (context) => HomePage()),
+        );
+      }
+    } catch (error) {
+      if (!context.mounted) return;
+      final message = error.toString().replaceFirst('Exception: ', '');
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final bool isIOS = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
@@ -94,25 +122,13 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                     ? Authprovider.isLoading
                         ? CupertinoActivityIndicator()
                         : CupertinoButton.filled(
-                            onPressed: () async {
-                              await Authprovider.register(name.text, email.text, password.text).then((_) {
-                                Get.to(() => HomePage());
-                              }).catchError((error) {
-                                ScaffoldMessenger.of(context)
-                                    .showSnackBar(SnackBar(content: Text(error.toString())));
-                              });
-                            },
+                            onPressed: () => _submitRegister(context, Authprovider, true),
                             child: Text('Create Account'),
                           )
                     : Authprovider.isLoading
                         ? CircularProgressIndicator()
                         : ElevatedButton(
-                            onPressed: () async {
-                              await Authprovider.register(name.text, email.text, password.text).then((_) {}).catchError((error) {
-                                ScaffoldMessenger.of(context)
-                                    .showSnackBar(SnackBar(content: Text(error.toString())));
-                              });
-                            },
+                            onPressed: () => _submitRegister(context, Authprovider, false),
                             child: Text('Create Account'),
                           ),
               ],
