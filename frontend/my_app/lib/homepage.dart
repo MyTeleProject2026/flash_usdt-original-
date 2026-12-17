@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
@@ -6,7 +6,8 @@ import 'package:iconsax/iconsax.dart';
 class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    return Platform.isIOS ? _buildCupertinoHomePage() : _buildMaterialHomePage();
+    final bool isIOS = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    return isIOS ? _buildCupertinoHomePage() : _buildMaterialHomePage();
   }
 
   Widget _buildCupertinoHomePage() {
@@ -191,9 +192,7 @@ class HomeScreen extends StatelessWidget {
       itemBuilder: (context, index) {
         final token = tokens[index];
         return ListTile(
-          leading: CircleAvatar(
-            // backgroundImage: AssetImage(token.$4),
-          ),
+          leading: CircleAvatar(),
           title: Text(token.$1, style: TextStyle(color: Colors.white)),
           subtitle: Text(token.$2, style: TextStyle(color: Colors.white70)),
           trailing: Column(
