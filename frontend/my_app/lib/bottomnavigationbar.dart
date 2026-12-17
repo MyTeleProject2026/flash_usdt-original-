@@ -14,7 +14,7 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   int _selectedIndex = 0;
 
-  final List<Widget> _screens = [
+  final List<Widget> _pages = [
     HomeScreen(),
     SwapScreen(),
     AllowancePage(),
@@ -33,43 +33,12 @@ class _HomePageState extends State<HomePage> {
     return isIOS
         ? CupertinoTabScaffold(
             tabBar: CupertinoTabBar(
-              activeColor: Colors.blue,
-              inactiveColor: Colors.white,
-              backgroundColor: Color.fromARGB(255, 17, 3, 54),
-              items: const <BottomNavigationBarItem>[
-                BottomNavigationBarItem(
-                  icon: Icon(CupertinoIcons.home),
-                  label: 'Home',
-                ),
-                BottomNavigationBarItem(
-                  icon: Icon(CupertinoIcons.search),
-                  label: 'Search',
-                ),
-                BottomNavigationBarItem(
-                  icon: Icon(CupertinoIcons.person),
-                  label: 'Profile',
-                ),
-              ],
               currentIndex: _selectedIndex,
               onTap: _onItemTapped,
-            ),
-            tabBuilder: (context, index) {
-              return CupertinoTabView(
-                builder: (context) {
-                  return _screens[index];
-                },
-              );
-            },
-          )
-        : Scaffold(
-            body: _screens[_selectedIndex],
-            bottomNavigationBar: BottomNavigationBar(
-              backgroundColor: Color.fromARGB(255, 28, 5, 92),
-              currentIndex: _selectedIndex,
-              unselectedItemColor: Colors.white,
-              onTap: _onItemTapped,
-              selectedItemColor: Colors.blue,
-              items: const <BottomNavigationBarItem>[
+              backgroundColor: const Color.fromARGB(255, 17, 3, 54),
+              activeColor: Colors.white,
+              inactiveColor: Colors.white60,
+              items: const [
                 BottomNavigationBarItem(
                   icon: Icon(Iconsax.home),
                   label: 'Home',
@@ -79,7 +48,37 @@ class _HomePageState extends State<HomePage> {
                   label: 'Mint & Burn',
                 ),
                 BottomNavigationBarItem(
-                  icon: Icon(Iconsax.money),
+                  icon: Icon(Iconsax.card_send),
+                  label: 'D Transfer',
+                ),
+              ],
+            ),
+            tabBuilder: (context, index) => _pages[index],
+          )
+        : Scaffold(
+            backgroundColor: const Color.fromARGB(255, 17, 3, 54),
+            body: IndexedStack(
+              index: _selectedIndex,
+              children: _pages,
+            ),
+            bottomNavigationBar: BottomNavigationBar(
+              currentIndex: _selectedIndex,
+              onTap: _onItemTapped,
+              backgroundColor: const Color.fromARGB(255, 17, 3, 54),
+              selectedItemColor: Colors.white,
+              unselectedItemColor: Colors.white60,
+              type: BottomNavigationBarType.fixed,
+              items: const [
+                BottomNavigationBarItem(
+                  icon: Icon(Iconsax.home),
+                  label: 'Home',
+                ),
+                BottomNavigationBarItem(
+                  icon: Icon(Iconsax.send_1),
+                  label: 'Mint & Burn',
+                ),
+                BottomNavigationBarItem(
+                  icon: Icon(Iconsax.card_send),
                   label: 'D Transfer',
                 ),
               ],
