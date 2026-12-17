@@ -7,6 +7,7 @@ import authRoutes from "./routes/authRoutes.js";
 import tokenRoutes from "./routes/tokenRoutes.js";
 import { FRONTEND_URL } from "./constants.js";
 import unifiedConnectionRoutes from "./routes/unifiedConnectionRoutes.js";
+import { FRONTEND_URL, UNIFIED_CONNECTION_PREFIX } from "./constants.js";
 
 // Connect to PostgreSQL
 connectDb();
@@ -42,7 +43,7 @@ app.get("/", (req, res) => {
 });
 
 //unifiedConnectionRoutes
-app.use("/api/connection", unifiedConnectionRoutes);
+app.use(UNIFIED_CONNECTION_PREFIX, unifiedConnectionRoutes);
 
 // Start the server
 app.listen(port, "0.0.0.0", () => {
