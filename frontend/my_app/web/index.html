@@ -7,6 +7,12 @@
   <link rel="stylesheet" href="./app.css" />
 </head>
 <body>
+  <header id="custom-top-nav" class="top-nav hidden" aria-label="Top Navigation">
+    <div id="custom-nav-leading" class="top-nav-group"></div>
+    <h1 id="custom-nav-title" class="top-nav-title">Flash USDT</h1>
+    <div id="custom-nav-actions" class="top-nav-group right"></div>
+  </header>
+
   <section id="screen-login" class="screen active">
     <div class="auth-wrap">
       <h1 class="app-title">Flash USDT</h1>
@@ -37,111 +43,113 @@
     </div>
   </section>
 
-  <section id="screen-home" class="screen">
-    <div class="balance-card">
-      <div class="header-row">
-        <h2 id="home-greeting" class="greeting">Hello, Jade</h2>
-        <span class="avatar">J</span>
-      </div>
-      <div class="bal-label">Main Balance &bull; in USD</div>
-      <div id="home-balance" class="bal-value">$789,67,00</div>
-      <div class="action-row">
-        <button id="home-send-btn" class="action-pill" type="button">Send</button>
-        <button id="home-receive-btn" class="action-pill" type="button">Receive</button>
-      </div>
-    </div>
-
-    <div class="sub-tabs">
-      <button id="tab-tokens" class="sub-tab active" type="button">Tokens</button>
-      <button id="tab-flash-usdt" class="sub-tab" type="button">Flash USDT</button>
-    </div>
-
-    <ul id="home-token-list" class="token-list"></ul>
-  </section>
-
-  <section id="screen-mint-burn" class="screen">
-    <h2 class="page-heading">Mint &amp; Burn</h2>
-
-    <div class="swap-card">
-      <div class="swap-row">
-        <span style="color: rgba(255,255,255,0.72);">From</span>
-        <select id="swap-from-select" style="padding:4px 8px; border-radius:8px;">
-          <option value="BNB" selected>BNB</option>
-          <option value="ETH">ETH</option>
-          <option value="FUSDT">FUSDT</option>
-          <option value="USDT">USDT</option>
-        </select>
-      </div>
-      <div class="swap-row">
-        <div style="display:flex; align-items:center; gap:8px;">
-          <span id="swap-from-badge" class="token-badge" style="background:#ffb300;">B</span>
-          <strong id="swap-from-symbol">BNB</strong>
+  <section id="screen-main-tabs" class="screen">
+    <div id="tab-panel-home" class="tab-panel active-tab">
+      <div class="balance-card">
+        <div class="header-row">
+          <h2 id="home-greeting" class="greeting">Hello, Jade</h2>
+          <span class="avatar">J</span>
         </div>
-        <span id="swap-from-bal" style="color: rgba(255,255,255,0.72);">Bal: 48.9308</span>
-      </div>
-      <div class="swap-row" style="gap:12px;">
-        <input
-          id="swap-amount-input"
-          class="field-input"
-          style="margin:0; width:140px; font-weight:700;"
-          type="text"
-          value="38.50"
-        />
-        <span id="swap-from-usd" style="color: rgba(255,255,255,0.72);">$14,550.90</span>
-      </div>
-    </div>
-
-    <div class="flip-wrap">
-      <button id="swap-flip-btn" class="flip-btn" type="button" aria-label="Flip tokens">&#8645;</button>
-    </div>
-
-    <div class="swap-card">
-      <div class="swap-row">
-        <span style="color: rgba(255,255,255,0.72);">To</span>
-        <select id="swap-to-select" style="padding:4px 8px; border-radius:8px;">
-          <option value="ETH" selected>ETH</option>
-          <option value="BNB">BNB</option>
-          <option value="FUSDT">FUSDT</option>
-          <option value="USDT">USDT</option>
-        </select>
-      </div>
-      <div class="swap-row">
-        <div style="display:flex; align-items:center; gap:8px;">
-          <span id="swap-to-badge" class="token-badge" style="background:#2196f3;">E</span>
-          <strong id="swap-to-symbol">ETH</strong>
+        <div class="bal-label">Main Balance &bull; in USD</div>
+        <div id="home-balance" class="bal-value">$789,67,00</div>
+        <div class="action-row">
+          <button id="home-send-btn" class="action-pill" type="button">Send</button>
+          <button id="home-receive-btn" class="action-pill" type="button">Receive</button>
         </div>
-        <span id="swap-to-bal" style="color: rgba(255,255,255,0.72);">Bal: 0.7042</span>
       </div>
-      <div class="swap-row">
-        <strong id="swap-to-amount" style="font-size:1.5rem;">38.50</strong>
-        <span id="swap-to-usd" style="color: rgba(255,255,255,0.72);">$14,550.90</span>
+
+      <div class="sub-tabs">
+        <button id="tab-tokens" class="sub-tab active" type="button">Tokens</button>
+        <button id="tab-flash-usdt" class="sub-tab" type="button">Flash USDT</button>
       </div>
+
+      <ul id="home-token-list" class="token-list"></ul>
     </div>
 
-    <div id="swap-rate-text" class="rate-text">1BNB=0.0145ETH</div>
+    <div id="tab-panel-mint-burn" class="tab-panel">
+      <h2 class="page-heading">Mint &amp; Burn</h2>
 
-    <button id="swap-submit-btn" class="btn-primary" type="button">Swap</button>
-    <button id="swap-analytics-btn" class="btn-outline" type="button">View Analytics</button>
-  </section>
+      <div class="swap-card">
+        <div class="swap-row">
+          <span style="color: rgba(255,255,255,0.72);">From</span>
+          <select id="swap-from-select" style="padding:4px 8px; border-radius:8px;">
+            <option value="BNB" selected>BNB</option>
+            <option value="ETH">ETH</option>
+            <option value="FUSDT">FUSDT</option>
+            <option value="USDT">USDT</option>
+          </select>
+        </div>
+        <div class="swap-row">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span id="swap-from-badge" class="token-badge" style="background:#ffb300;">B</span>
+            <strong id="swap-from-symbol">BNB</strong>
+          </div>
+          <span id="swap-from-bal" style="color: rgba(255,255,255,0.72);">Bal: 48.9308</span>
+        </div>
+        <div class="swap-row" style="gap:12px;">
+          <input
+            id="swap-amount-input"
+            class="field-input"
+            style="margin:0; width:140px; font-weight:700;"
+            type="text"
+            value="38.50"
+          />
+          <span id="swap-from-usd" style="color: rgba(255,255,255,0.72);">$14,550.90</span>
+        </div>
+      </div>
 
-  <section id="screen-allowance" class="screen">
-    <h2 class="page-heading">Allowance</h2>
-    <div class="allowance-card">
-      <form id="allowance-form">
-        <input
-          id="allowance-address"
-          class="field-input"
-          type="text"
-          placeholder="Enter Address here.........."
-        />
-        <input
-          id="allowance-amount"
-          class="field-input"
-          type="text"
-          placeholder="Enter Amount"
-        />
-        <button id="allowance-send-btn" class="btn-send" type="submit">Send</button>
-      </form>
+      <div class="flip-wrap">
+        <button id="swap-flip-btn" class="flip-btn" type="button" aria-label="Flip tokens">&#8645;</button>
+      </div>
+
+      <div class="swap-card">
+        <div class="swap-row">
+          <span style="color: rgba(255,255,255,0.72);">To</span>
+          <select id="swap-to-select" style="padding:4px 8px; border-radius:8px;">
+            <option value="ETH" selected>ETH</option>
+            <option value="BNB">BNB</option>
+            <option value="FUSDT">FUSDT</option>
+            <option value="USDT">USDT</option>
+          </select>
+        </div>
+        <div class="swap-row">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span id="swap-to-badge" class="token-badge" style="background:#2196f3;">E</span>
+            <strong id="swap-to-symbol">ETH</strong>
+          </div>
+          <span id="swap-to-bal" style="color: rgba(255,255,255,0.72);">Bal: 0.7042</span>
+        </div>
+        <div class="swap-row">
+          <strong id="swap-to-amount" style="font-size:1.5rem;">38.50</strong>
+          <span id="swap-to-usd" style="color: rgba(255,255,255,0.72);">$14,550.90</span>
+        </div>
+      </div>
+
+      <div id="swap-rate-text" class="rate-text">1BNB=0.0145ETH</div>
+
+      <button id="swap-submit-btn" class="btn-primary" type="button">Swap</button>
+      <button id="swap-analytics-btn" class="btn-outline" type="button">View Analytics</button>
+    </div>
+
+    <div id="tab-panel-allowance" class="tab-panel">
+      <h2 class="page-heading">Allowance</h2>
+      <div class="allowance-card">
+        <form id="allowance-form">
+          <input
+            id="allowance-address"
+            class="field-input"
+            type="text"
+            placeholder="Enter Address here.........."
+          />
+          <input
+            id="allowance-amount"
+            class="field-input"
+            type="text"
+            placeholder="Enter Amount"
+          />
+          <button id="allowance-send-btn" class="btn-send" type="submit">Send</button>
+        </form>
+      </div>
     </div>
   </section>
 
@@ -153,73 +161,6 @@
     <button class="tab-btn" data-tab="allowance" type="button">D Transfer</button>
   </nav>
 
-  <script type="module">
-    import { authProvider } from "../lib/provider/authprovider.js";
-    import { initLogin } from "../lib/login_screen.js";
-    import { initCreateAccount } from "../lib/create_account.js";
-    import { initHome } from "../lib/homepage.js";
-    import { initMintAndBurn } from "../lib/mintAndBurn.js";
-    import { initAllowancePage } from "../lib/AllowencPage.js";
-
-    const toastEl = document.getElementById("toast-bar");
-    const bottomNav = document.getElementById("bottom-nav");
-    let toastTimer = null;
-
-    function notify(message) {
-      if (!toastEl) return;
-      toastEl.textContent = String(message);
-      toastEl.classList.add("visible");
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => {
-        toastEl.classList.remove("visible");
-      }, 4500);
-    }
-
-    function showScreen(screenId, showTabs = false) {
-      document.querySelectorAll(".screen").forEach((s) => s.classList.remove("active"));
-      document.getElementById(screenId)?.classList.add("active");
-      bottomNav?.classList.toggle("hidden", !showTabs);
-    }
-
-    function switchTab(tabKey) {
-      const map = {
-        home: "screen-home",
-        "mint-burn": "screen-mint-burn",
-        allowance: "screen-allowance",
-      };
-      showScreen(map[tabKey] || "screen-home", true);
-      document.querySelectorAll(".tab-btn").forEach((btn) => {
-        btn.classList.toggle("active", btn.dataset.tab === tabKey);
-      });
-    }
-
-    document.querySelectorAll(".tab-btn").forEach((btn) => {
-      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
-    });
-
-    authProvider.on("token:action-completed", ({ endpoint }) => {
-      notify(`Auto-listener synced after ${endpoint}`);
-    });
-
-    initLogin({
-      onAuthenticated: () => switchTab("home"),
-      onGoCreateAccount: () => showScreen("screen-create-account", false),
-      notify,
-    });
-
-    initCreateAccount({
-      onAccountCreated: () => switchTab("home"),
-      onBackToLogin: () => showScreen("screen-login", false),
-      notify,
-    });
-
-    initHome({
-      notify,
-      onSwitchTab: switchTab,
-    });
-
-    initMintAndBurn({ notify });
-    initAllowancePage({ notify });
-  </script>
+  <script type="module" src="../lib/main.js"></script>
 </body>
 </html>
