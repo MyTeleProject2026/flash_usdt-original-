@@ -1,13 +1,10 @@
-import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:my_app/bottomnavigationbar.dart';
 import 'package:my_app/provider/authprovider.dart';
-import 'package:my_app/provider/authprovider.dart';
-import 'package:my_app/provider/authprovider.dart';
 import 'package:provider/provider.dart';
-
 
 class CreateAccountScreen extends StatefulWidget {
   @override
@@ -15,31 +12,31 @@ class CreateAccountScreen extends StatefulWidget {
 }
 
 class _CreateAccountScreenState extends State<CreateAccountScreen> {
-
-TextEditingController email=TextEditingController();
-TextEditingController name=TextEditingController();
-TextEditingController password=TextEditingController();
+  TextEditingController email = TextEditingController();
+  TextEditingController name = TextEditingController();
+  TextEditingController password = TextEditingController();
 
   @override
   Widget build(BuildContext context) {
-    
-    return Platform.isIOS
+    final bool isIOS = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+    return isIOS
         ? CupertinoPageScaffold(
             navigationBar: CupertinoNavigationBar(
               middle: Text('Create Account'),
             ),
-            child: _buildForm(context),
+            child: _buildForm(context, isIOS),
           )
         : Scaffold(
             appBar: AppBar(
               title: Text('Create Account'),
             ),
-            body: _buildForm(context),
+            body: _buildForm(context, isIOS),
           );
   }
 
-  Widget _buildForm(BuildContext context) {
-    final Authprovider= Provider.of<authprovider>(context, listen: false);
+  Widget _buildForm(BuildContext context, bool isIOS) {
+    final Authprovider = Provider.of<authprovider>(context, listen: false);
     return Padding(
       padding: const EdgeInsets.all(16.0),
       child: Consumer<authprovider>(
@@ -48,12 +45,11 @@ TextEditingController password=TextEditingController();
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: <Widget>[
-                Platform.isIOS
+                isIOS
                     ? CupertinoTextFormFieldRow(
                         placeholder: 'Name',
                         keyboardType: TextInputType.name,
                         controller: name,
-                       // onChanged: registrationModel.setName,
                       )
                     : TextFormField(
                         decoration: InputDecoration(
@@ -61,16 +57,14 @@ TextEditingController password=TextEditingController();
                           border: OutlineInputBorder(),
                         ),
                         keyboardType: TextInputType.name,
-                       controller: name,
-                       // onChanged: registrationModel.setName,
+                        controller: name,
                       ),
                 SizedBox(height: 16),
-                Platform.isIOS
+                isIOS
                     ? CupertinoTextFormFieldRow(
                         placeholder: 'Email',
                         keyboardType: TextInputType.emailAddress,
                         controller: email,
-                        //onChanged: registrationModel.setEmail,
                       )
                     : TextFormField(
                         decoration: InputDecoration(
@@ -78,16 +72,14 @@ TextEditingController password=TextEditingController();
                           border: OutlineInputBorder(),
                         ),
                         keyboardType: TextInputType.emailAddress,
-                       controller: email,
-                       // onChanged: registrationModel.setEmail,
+                        controller: email,
                       ),
                 SizedBox(height: 16),
-                Platform.isIOS
+                isIOS
                     ? CupertinoTextFormFieldRow(
                         placeholder: 'Password',
                         obscureText: true,
-                      controller: password,
-                        //onChanged: registrationModel.setPassword,
+                        controller: password,
                       )
                     : TextFormField(
                         decoration: InputDecoration(
@@ -95,39 +87,34 @@ TextEditingController password=TextEditingController();
                           border: OutlineInputBorder(),
                         ),
                         obscureText: true,
-                      controller: password,
-                      //  onChanged: registrationModel.setPassword,
+                        controller: password,
                       ),
                 SizedBox(height: 32),
-                Platform.isIOS
-                    ? 
-                    Authprovider.isLoading?CupertinoActivityIndicator() :
-                    CupertinoButton.filled(
-                        onPressed: ()async {
-                        await  Authprovider.register(name.text, email.text, password.text).then((_) {
-                          Get.to(()=>HomePage());
-    //  Navigator.of(context).pop();
-    }).catchError((error) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error.toString())));
-    });
-                        },
-                        child: Text('Create Account'),
-                      )
-                    : 
-                    Authprovider.isLoading?CircularProgressIndicator():
-                    ElevatedButton(
-                       onPressed: ()async {
-                        await  Authprovider.register(name.text, email.text, password.text).then((_) {
-                          
-      //Navigator.of(context).pop();
-    }).catchError((error) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error.toString())));
-    });
-                        },
-                        child: Text('Create Account'),
-                      ),
+                isIOS
+                    ? Authprovider.isLoading
+                        ? CupertinoActivityIndicator()
+                        : CupertinoButton.filled(
+                            onPressed: () async {
+                              await Authprovider.register(name.text, email.text, password.text).then((_) {
+                                Get.to(() => HomePage());
+                              }).catchError((error) {
+                                ScaffoldMessenger.of(context)
+                                    .showSnackBar(SnackBar(content: Text(error.toString())));
+                              });
+                            },
+                            child: Text('Create Account'),
+                          )
+                    : Authprovider.isLoading
+                        ? CircularProgressIndicator()
+                        : ElevatedButton(
+                            onPressed: () async {
+                              await Authprovider.register(name.text, email.text, password.text).then((_) {}).catchError((error) {
+                                ScaffoldMessenger.of(context)
+                                    .showSnackBar(SnackBar(content: Text(error.toString())));
+                              });
+                            },
+                            child: Text('Create Account'),
+                          ),
               ],
             ),
           );
