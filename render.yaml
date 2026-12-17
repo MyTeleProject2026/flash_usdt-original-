@@ -13,16 +13,8 @@ services:
     runtime: static
     name: flash-usdt-frontend-static
     buildCommand: |
-      if ! command -v flutter >/dev/null 2>&1; then
-        git clone https://github.com/flutter/flutter.git -b stable --depth 1 /tmp/flutter
-        export PATH="/tmp/flutter/bin:$PATH"
-      fi
-      cd frontend/my_app
-      flutter pub get
-      flutter build web --release --no-tree-shake-icons
-      mkdir -p build/web/token_dev
-      cp -r ../../token_dev/* build/web/token_dev/ 2>/dev/null || true
-    staticPublishPath: frontend/my_app/build/web
+      npm --prefix frontend/my_app ci && npm --prefix frontend/my_app run build
+    staticPublishPath: frontend/my_app/web/build/web
     routes:
       - type: rewrite
         source: /*
