@@ -1,40 +1,39 @@
-import { api } from "./all_connections_api.js";
-import { authStore } from "./provider/authprovider.js";
+import { authProvider } from "./provider/authprovider.js";
 
-export function initRegisterScreen({ onNavigate, log }) {
-  const nameInput = document.getElementById("register-name");
-  const emailInput = document.getElementById("register-email");
-  const passwordInput = document.getElementById("register-password");
-  const submitBtn = document.getElementById("register-submit-btn");
-  const goLoginBtn = document.getElementById("go-login-btn");
+export function initCreateAccount({ onAccountCreated, onBackToLogin, notify }) {
+  const form = document.getElementById("create-account-form");
+  const nameInput = document.getElementById("reg-name");
+  const emailInput = document.getElementById("reg-email");
+  const passwordInput = document.getElementById("reg-password");
+  const submitBtn = document.getElementById("reg-submit-btn");
+  const backLoginBtn = document.getElementById("back-to-login-btn");
 
-  submitBtn?.addEventListener("click", async () => {
-    const name = nameInput.value.trim();
-    const email = emailInput.value.trim();
-    const password = passwordInput.value;
+  backLoginBtn?.addEventListener("click", () => {
+    onBackToLogin();
+  });
+
+  form?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (authProvider.isLoading) return;
+
+    const name = (nameInput?.value || "").trim();
+    const email = (emailInput?.value || "").trim();
+    const password = passwordInput?.value || "";
 
     if (!name || !email || !password) {
-      log("Register error: name, email, and password are required.");
+      notify("Please fill out Name, Email, and Password");
       return;
     }
 
+    if (submitBtn) submitBtn.disabled = true;
     try {
-      const res = await api.register({ name, email, password });
-      const token = res.token || res.data?.token || "";
-      const user = res.user || res.data?.user || { name, email };
-      const address = user?.walletAddress || user?.address || res?.address || "";
-
-      if (token || user) {
-        authStore.setSession({ token, user, address });
-      }
-      log("Account created successfully.", res);
-      onNavigate("home");
+      const res = await authProvider.register(name, email, password);
+      notify(`Create Account (${res.status}): ${res.rawText}`);
+      onAccountCreated();
     } catch (err) {
-      log(`Registration failed: ${err.message}`, err.data || null);
+      notify(`Error: ${err.message}`);
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
     }
-  });
-
-  goLoginBtn?.addEventListener("click", () => {
-    onNavigate("login");
   });
 }
