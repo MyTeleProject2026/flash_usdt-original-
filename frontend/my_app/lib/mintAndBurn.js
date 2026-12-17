@@ -8,7 +8,43 @@ const TOKEN_META = {
   USDT: { badge: "U", color: "#26a69a", bal: "2500.00", usdPerUnit: 1.0 },
 };
 
+function getSessionAuth() {
+  const token =
+    authProvider.token ||
+    (typeof localStorage !== "undefined" ? localStorage.getItem("token") : "") ||
+    "";
+  const account = (
+    authProvider.address ||
+    (typeof localStorage !== "undefined" ? localStorage.getItem("address") : "") ||
+    ""
+  ).trim();
+  const privateKey = (
+    authProvider.privateKey ||
+    (typeof localStorage !== "undefined" ? localStorage.getItem("privateKey") : "") ||
+    ""
+  ).trim();
+
+  return { token, account, privateKey };
+}
+
+function escapeHtml(value = "") {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function parsePositiveAmount(rawValue) {
+  const cleaned = String(rawValue || "").replace(/,/g, "").trim();
+  if (!cleaned) return null;
+  const num = Number(cleaned);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return cleaned;
+}
+
 export function initMintAndBurnPage({ notify }) {
+  const panelEl = document.getElementById("tab-panel-mint-burn");
   const fromSelect = document.getElementById("swap-from-select");
   const toSelect = document.getElementById("swap-to-select");
   const fromBadge = document.getElementById("swap-from-badge");
@@ -26,13 +62,86 @@ export function initMintAndBurnPage({ notify }) {
   const submitBtn = document.getElementById("swap-submit-btn");
   const analyticsBtn = document.getElementById("swap-analytics-btn");
 
+  let statusBox = null;
+  let activityList = null;
+  const recentActivity = [];
+
+  function setStatus(message, isError = false) {
+    if (!statusBox) return;
+    statusBox.textContent = message;
+    statusBox.style.color = isError ? "#ff8a80" : "rgba(255, 255, 255, 0.85)";
+  }
+
+  function renderActivity() {
+    if (!activityList) return;
+    if (recentActivity.length === 0) {
+      activityList.innerHTML = `<li style="opacity:0.65;font-size:0.82rem;padding:6px 0;">No recent mint or burn activity yet.</li>`;
+      return;
+    }
+    activityList.innerHTML = recentActivity
+      .map(
+        (item) => `
+        <li style="padding:8px 0;border-bottom:1px solid rgba(255,255,255,0.14);font-size:0.82rem;">
+          <div><strong>${escapeHtml(item.action)}</strong> &bull; <span style="opacity:0.75;">${escapeHtml(item.time)}</span></div>
+          <div style="margin-top:2px;">Amount: <strong>${escapeHtml(item.amount)}</strong> (${escapeHtml(item.pair)})</div>
+          <div style="font-family:monospace;word-break:break-all;margin-top:2px;">Account: ${escapeHtml(item.account || "N/A")}</div>
+          <div style="opacity:0.8;margin-top:2px;">Status: ${escapeHtml(item.statusText)}</div>
+        </li>
+      `
+      )
+      .join("");
+  }
+
+  function ensureActivitySection() {
+    if (!panelEl || panelEl.querySelector("#mint-burn-activity-wrap")) return;
+
+    const wrap = document.createElement("div");
+    wrap.id = "mint-burn-activity-wrap";
+    wrap.style.marginTop = "16px";
+    wrap.style.padding = "14px";
+    wrap.style.borderRadius = "14px";
+    wrap.style.background = "rgba(255, 255, 255, 0.06)";
+
+    wrap.innerHTML = `
+      <div
+        id="mint-burn-status-box"
+        style="padding:8px 10px;border-radius:8px;background:rgba(0,0,0,0.22);font-size:0.84rem;word-break:break-word;"
+      >Ready for Mint / Burn action.</div>
+      <div style="margin-top:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <strong style="font-size:0.9rem;">Recent Mint / Burn Activity</strong>
+          <button
+            id="mint-burn-clear-activity-btn"
+            type="button"
+            class="top-nav-btn"
+            style="padding:4px 8px;font-size:0.75rem;"
+          >Clear</button>
+        </div>
+        <ul id="mint-burn-activity-list" style="list-style:none;margin:0;padding:0;"></ul>
+      </div>
+    `;
+
+    panelEl.appendChild(wrap);
+    statusBox = panelEl.querySelector("#mint-burn-status-box");
+    activityList = panelEl.querySelector("#mint-burn-activity-list");
+
+    panelEl.querySelector("#mint-burn-clear-activity-btn")?.addEventListener("click", () => {
+      recentActivity.length = 0;
+      renderActivity();
+      setStatus("Cleared recent mint/burn activity.");
+    });
+
+    renderActivity();
+  }
+
   function syncPreview() {
     const fromKey = fromSelect?.value || "BNB";
     const toKey = toSelect?.value || "ETH";
     const fromMeta = TOKEN_META[fromKey] || TOKEN_META.BNB;
     const toMeta = TOKEN_META[toKey] || TOKEN_META.ETH;
 
-    const numericAmount = parseFloat((amountInput?.value || "0").replace(/,/g, ""));
+    const rawVal = (amountInput?.value || "").replace(/,/g, "").trim();
+    const numericAmount = parseFloat(rawVal);
     const safeAmount = Number.isFinite(numericAmount) && numericAmount >= 0 ? numericAmount : 0;
 
     if (fromBadge) {
@@ -50,11 +159,23 @@ export function initMintAndBurnPage({ notify }) {
     if (toBal) toBal.textContent = `Bal: ${toMeta.bal}`;
 
     const usdVal = safeAmount * fromMeta.usdPerUnit;
-    if (fromUsd) fromUsd.textContent = `$${usdVal.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    if (fromUsd) {
+      fromUsd.textContent = `$${usdVal.toLocaleString("en-US", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })}`;
+    }
     if (toAmount) toAmount.textContent = safeAmount.toFixed(2);
-    if (toUsd) toUsd.textContent = `$${usdVal.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    if (toUsd) {
+      toUsd.textContent = `$${usdVal.toLocaleString("en-US", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })}`;
+    }
     if (rateText) rateText.textContent = `1${fromKey}=0.0145${toKey}`;
   }
+
+  ensureActivitySection();
 
   fromSelect?.addEventListener("change", syncPreview);
   toSelect?.addEventListener("change", syncPreview);
@@ -66,46 +187,81 @@ export function initMintAndBurnPage({ notify }) {
     fromSelect.value = toSelect.value;
     toSelect.value = prevFrom;
     syncPreview();
+    setStatus(`Flipped pair to ${fromSelect.value} -> ${toSelect.value}.`);
   });
 
   submitBtn?.addEventListener("click", async () => {
     const fromKey = fromSelect?.value || "BNB";
+    const toKey = toSelect?.value || "ETH";
     const rawAmount = (amountInput?.value || "").trim();
-    const account = authProvider.address || localStorage.getItem("address") || "";
-    const token = authProvider.token || localStorage.getItem("token") || "";
+    const amount = parsePositiveAmount(rawAmount);
 
-    if (!rawAmount || Number(rawAmount) <= 0) {
-      notify("Enter a valid amount");
+    if (!amount) {
+      notify("Enter a valid positive amount");
+      setStatus("Invalid amount: enter a number greater than 0.", true);
+      return;
+    }
+
+    const { token, account, privateKey } = getSessionAuth();
+    const isBurn = fromKey === "FUSDT";
+    const actionLabel = isBurn ? "Burn fUSDT" : "Mint fUSDT";
+
+    if (!isBurn && !account) {
+      notify("Wallet address is required to mint");
+      setStatus("Missing saved wallet address (account). Log in or save your address on Home.", true);
       return;
     }
 
     if (submitBtn) submitBtn.disabled = true;
+    setStatus(`Submitting ${actionLabel} (${amount})...`);
+
     try {
-      const isBurn = fromKey === "FUSDT";
       const endpoint = isBurn ? "/api/token/burn" : "/api/token/mint";
       const payload = isBurn
         ? {
-            amount: rawAmount,
+            amount,
             ...(account ? { account, address: account } : {}),
-            ...(authProvider.privateKey ? { privateKey: authProvider.privateKey } : {}),
+            ...(privateKey ? { privateKey } : {}),
           }
         : {
             account,
-            amount: rawAmount,
+            amount,
           };
 
       const res = await postJson(endpoint, payload, token);
-      notify(`${isBurn ? "Burn" : "Mint"} (${res.status}): ${res.rawText}`);
+      const summary = `${isBurn ? "Burn" : "Mint"} (${res.status}): ${res.rawText}`;
+      notify(summary);
+      setStatus(summary, !res.ok);
+
+      recentActivity.unshift({
+        action: actionLabel,
+        pair: `${fromKey} -> ${toKey}`,
+        amount,
+        account,
+        statusText: `${res.status} - ${res.rawText}`,
+        time: new Date().toLocaleTimeString(),
+      });
+      if (recentActivity.length > 10) {
+        recentActivity.length = 10;
+      }
+      renderActivity();
+
       authProvider.emit("token:action-completed", { endpoint, res });
     } catch (err) {
-      notify(`Error: ${err.message}`);
+      const errMsg = `Error: ${err.message}`;
+      notify(errMsg);
+      setStatus(errMsg, true);
     } finally {
       if (submitBtn) submitBtn.disabled = false;
     }
   });
 
   analyticsBtn?.addEventListener("click", () => {
-    notify(`Active pair: ${fromSelect?.value || "BNB"} -> ${toSelect?.value || "ETH"}`);
+    const pairLabel = `${fromSelect?.value || "BNB"} -> ${toSelect?.value || "ETH"}`;
+    const modeLabel = (fromSelect?.value || "BNB") === "FUSDT" ? "Burn" : "Mint";
+    const msg = `Pair: ${pairLabel} | Action: ${modeLabel} | Logged actions: ${recentActivity.length}`;
+    setStatus(msg);
+    notify(`Active pair: ${pairLabel}`);
   });
 
   syncPreview();
