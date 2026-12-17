@@ -68,6 +68,18 @@ export function initHomePage({ notify, onNavigateTab }) {
   let activeSubTab = "tokens";
   let receiveCardEl = null;
 
+  function refreshReceiveDisplay(addr = getSavedWalletAddress()) {
+    if (!receiveCardEl) return;
+    const addrEl = receiveCardEl.querySelector("#home-receive-address");
+    const inputEl = receiveCardEl.querySelector("#home-receive-address-input");
+    if (addrEl) {
+      addrEl.textContent = addr || "No saved wallet address yet. Enter and save one below.";
+    }
+    if (inputEl && document.activeElement !== inputEl) {
+      inputEl.value = addr;
+    }
+  }
+
   function ensureReceiveCard() {
     if (!homePanel) return null;
     if (receiveCardEl) return receiveCardEl;
@@ -84,7 +96,15 @@ export function initHomePage({ notify, onNavigateTab }) {
         <button id="home-receive-close-btn" type="button" class="top-nav-btn">Close</button>
       </div>
       <div id="home-receive-address" style="margin:10px 0; word-break:break-all; font-family:monospace; font-size:0.9rem;"></div>
+      <input
+        id="home-receive-address-input"
+        type="text"
+        class="field-input"
+        style="margin:8px 0 10px 0; padding:9px 12px; font-size:0.88rem;"
+        placeholder="Enter wallet address (e.g., T...)"
+      />
       <div class="btn-row">
+        <button id="home-save-address-btn" type="button" class="top-nav-btn" style="background:#2196f3; border-color:#2196f3; padding:8px 14px;">Save Address</button>
         <button id="home-copy-address-btn" type="button" class="btn-send" style="width:auto; padding:8px 14px; font-size:0.85rem;">Copy Address</button>
       </div>
     `;
@@ -99,8 +119,21 @@ export function initHomePage({ notify, onNavigateTab }) {
       card.style.display = "none";
     });
 
+    card.querySelector("#home-save-address-btn")?.addEventListener("click", () => {
+      const inputEl = card.querySelector("#home-receive-address-input");
+      const nextAddress = (inputEl?.value || "").trim();
+      if (!nextAddress) {
+        notify("Please enter a wallet address to save");
+        return;
+      }
+      authProvider.setWalletInfo({ address: nextAddress });
+      refreshReceiveDisplay(nextAddress);
+      notify(`Saved wallet address: ${nextAddress}`);
+    });
+
     card.querySelector("#home-copy-address-btn")?.addEventListener("click", async () => {
-      const addr = getSavedWalletAddress();
+      const inputEl = card.querySelector("#home-receive-address-input");
+      const addr = ((inputEl?.value || "").trim()) || getSavedWalletAddress();
       if (!addr) {
         notify("No saved wallet address found");
         return;
@@ -114,6 +147,7 @@ export function initHomePage({ notify, onNavigateTab }) {
     });
 
     receiveCardEl = card;
+    refreshReceiveDisplay();
     return receiveCardEl;
   }
 
@@ -121,15 +155,12 @@ export function initHomePage({ notify, onNavigateTab }) {
     const card = ensureReceiveCard();
     if (!card) return;
     const addr = getSavedWalletAddress();
-    const addrEl = card.querySelector("#home-receive-address");
-    if (addrEl) {
-      addrEl.textContent = addr || "No saved wallet address yet. Log in or set an address.";
-    }
+    refreshReceiveDisplay(addr);
     card.style.display = "block";
     if (addr) {
       notify(`Receive Address: ${addr}`);
     } else {
-      notify("No saved wallet address found");
+      notify("Enter and save a wallet address");
     }
   }
 
@@ -163,11 +194,7 @@ export function initHomePage({ notify, onNavigateTab }) {
     if (greetingEl) greetingEl.textContent = `Hello, ${displayName}`;
 
     if (receiveCardEl && receiveCardEl.style.display !== "none") {
-      const addrEl = receiveCardEl.querySelector("#home-receive-address");
-      const addr = getSavedWalletAddress();
-      if (addrEl) {
-        addrEl.textContent = addr || "No saved wallet address yet. Log in or set an address.";
-      }
+      refreshReceiveDisplay(getSavedWalletAddress());
     }
   }
 
