@@ -1,15 +1,55 @@
-import TronWeb from 'tronweb';
-import dotenv from 'dotenv'
+const USDT_TRC20_CONTRACT = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t";
 
-dotenv.config();
+function formatTokenAmount(rawBalance, decimals = 6) {
+  const num = Number(rawBalance);
+  if (!Number.isFinite(num)) return "0";
+  const divisor = Math.pow(10, Number(decimals) || 6);
+  return (num / divisor).toFixed(2);
+}
 
-const tronWeb = new TronWeb({
-  fullHost: 'https://api.trongrid.io',
-  privateKey: process.env.TRON_PRIVATE_KEY
-});
+export async function getPublicUsdtBalance(publicAddress) {
+  const address = String(publicAddress || "").trim();
+  if (!address) {
+    throw new Error("Public address is required");
+  }
 
+  const url = new URL("https://apilist.tronscanapi.com/api/account/tokens");
+  url.searchParams.set("address", address);
+  url.searchParams.set("start", "0");
+  url.searchParams.set("limit", "50");
 
-export const createAccount = async () => {
-  const account = await tronWeb.createAccount();
-  return { address: account.address, privateKey: account.privateKey };
-};
+  const response = await fetch(url.toString(), {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  });
+
+  if (!response.ok) {
+    throw new Error(`TronScan request failed with status ${response.status}`);
+  }
+
+  const payload = await response.json();
+  const list = Array.isArray(payload?.data)
+    ? payload.data
+    : Array.isArray(payload?.trc20token_balances)
+      ? payload.trc20token_balances
+      : [];
+
+  const usdtToken = list.find((item) => {
+    const tokenId = String(item?.tokenId || item?.contractAddress || "").toUpperCase();
+    const symbol = String(item?.tokenAbbr || item?.symbol || "").toUpperCase();
+    return tokenId === USDT_TRC20_CONTRACT.toUpperCase() || symbol === "USDT";
+  });
+
+  const rawBalance = usdtToken?.balance ?? usdtToken?.quantity ?? "0";
+  const decimals = usdtToken?.tokenDecimal ?? usdtToken?.decimals ?? 6;
+  const formattedUsdt = formatTokenAmount(rawBalance, decimals);
+
+  return {
+    address,
+    symbol: "USDT",
+    contract: USDT_TRC20_CONTRACT,
+    rawBalance: String(rawBalance),
+    decimals: Number(decimals) || 6,
+    usdtBalance: formattedUsdt,
+  };
+}
