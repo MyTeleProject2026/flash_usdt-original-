@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:my_app/bottomnavigationbar.dart';
@@ -16,7 +16,8 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool useCupertino = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    final bool useCupertino =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
     return MultiProvider(
       providers: [
