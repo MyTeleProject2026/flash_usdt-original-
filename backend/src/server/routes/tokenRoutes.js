@@ -1,7 +1,7 @@
 import express from 'express';
 const router = express.Router();
 import * as tokenController from '../controllers/tokenController.js';
-import auth from '../middleware/auth.js';
+//import auth from '../middleware/auth.js';
 
 router.get('/balance', auth, tokenController.getBalance);
 router.get('/allowance', auth, tokenController.getAllowance);
