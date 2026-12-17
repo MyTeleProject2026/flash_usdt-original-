@@ -11,7 +11,7 @@ services:
 
   - type: web
     runtime: static
-    name: flash-usdt-frontend-static
+    name: flash-usdt-flutter-web
     buildCommand: |
       npm --prefix frontend/my_app run build
     staticPublishPath: frontend/my_app/web/build/web
