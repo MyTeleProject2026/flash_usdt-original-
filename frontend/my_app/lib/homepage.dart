@@ -1,9 +1,218 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:iconsax/iconsax.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  static const String _baseUrl = 'https://flash-usdt-i41s.onrender.com';
+
+  String _greetingName = 'Hello, Jade';
+  String _balanceText = '\$789,67,00';
+  String? _userAddress;
+  String? _userId;
+  String? _token;
+  int _selectedTabIndex = 0;
+
+  final List<(String, String, String, double)> _defaultTokens = const [
+    ('xnbwhbnwuhujqioq', '9.80 FUSDT', '\$789,67,00', 44890.45),
+    ('oqodijdinwnoicja', '9.80 FUSDT', '\$789,67,00', 24.90),
+    ('abbdbbdhuwiqwjiq', '9.80 FUSDT', '\$789,67,00', -340.90),
+    ('uquiqqkkieyuchiq', '9.80 FUSDT', '\$789,67,00', 44890.45),
+    ('isjhcgcbicbnjhcn', '9.80 FUSDT', '\$789,67,00', 24.90),
+    ('cjsjnmcxkzkmxngq', '9.80 FUSDT', '\$789,67,00', -340.90),
+    ('xnbwhbnwuhujqioq', '9.80 FUSDT', '\$789,67,00', 44890.45),
+    ('oqodijdinwnoicja', '9.80 FUSDT', '\$789,67,00', 24.90),
+    ('xnbwhbnwuhujqioq', '9.80 FUSDT', '\$789,67,00', 44890.45),
+    ('oqodijdinwnoicja', '9.80 FUSDT', '\$789,67,00', 24.90),
+    ('abbdbbdhuwiqwjiq', '9.80 FUSDT', '\$789,67,00', -340.90),
+    ('uquiqqkkieyuchiq', '9.80 FUSDT', '\$789,67,00', 44890.45),
+    ('isjhcgcbicbnjhcn', '9.80 FUSDT', '\$789,67,00', 24.90),
+    ('cjsjnmcxkzkmxngq', '9.80 FUSDT', '\$789,67,00', -340.90),
+    ('xnbwhbnwuhujqioq', '9.80 FUSDT', '\$789,67,00', 44890.45),
+    ('oqodijdinwnoicja', '9.80 FUSDT', '\$789,67,00', 24.90),
+    ('xnbwhbnwuhujqioq', '9.80 FUSDT', '\$789,67,00', 44890.45),
+    ('oqodijdinwnoicja', '9.80 FUSDT', '\$789,67,00', 24.90),
+    ('abbdbbdhuwiqwjiq', '9.80 FUSDT', '\$789,67,00', -340.90),
+    ('uquiqqkkieyuchiq', '9.80 FUSDT', '\$789,67,00', 44890.45),
+    ('isjhcgcbicbnjhcn', '9.80 FUSDT', '\$789,67,00', 24.90),
+    ('cjsjnmcxkzkmxngq', '9.80 FUSDT', '\$789,67,00', -340.90),
+    ('xnbwhbnwuhujqioq', '9.80 FUSDT', '\$789,67,00', 44890.45),
+    ('oqodijdinwnoicja', '9.80 FUSDT', '\$789,67,00', 24.90),
+  ];
+
+  List<(String, String, String, double)> _tokens = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _tokens = List.of(_defaultTokens);
+    _loadAndSyncFromBackend();
+  }
+
+  Future<void> _loadAndSyncFromBackend() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedName = prefs.getString('userName');
+    final savedAddress = prefs.getString('address');
+    final savedUserId = prefs.getString('userId');
+    final savedToken = prefs.getString('token');
+
+    if (mounted) {
+      setState(() {
+        if (savedName != null && savedName.trim().isNotEmpty) {
+          _greetingName = 'Hello, ${savedName.trim()}';
+        }
+        _userAddress = savedAddress;
+        _userId = savedUserId;
+        _token = savedToken;
+      });
+    }
+
+    if (savedAddress != null && savedAddress.isNotEmpty) {
+      try {
+        final uri = Uri.parse('$_baseUrl/api/token/balance')
+            .replace(queryParameters: {'address': savedAddress});
+        final response = await http.get(
+          uri,
+          headers: {
+            'Content-Type': 'application/json',
+            if (savedToken != null && savedToken.isNotEmpty)
+              'Authorization': 'Bearer $savedToken',
+          },
+        );
+        if (response.statusCode >= 200 && response.statusCode < 300 && mounted) {
+          final body = json.decode(response.body);
+          final rawBal = body is Map<String, dynamic>
+              ? (body['balance'] ?? body['data']?['balance'])
+              : null;
+          if (rawBal != null) {
+            setState(() {
+              _balanceText = rawBal.toString();
+            });
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (savedUserId != null && savedUserId.isNotEmpty) {
+      try {
+        final response = await http.get(
+          Uri.parse('$_baseUrl/api/connection/user/$savedUserId/overview'),
+          headers: {
+            'Content-Type': 'application/json',
+            if (savedToken != null && savedToken.isNotEmpty)
+              'Authorization': 'Bearer $savedToken',
+          },
+        );
+        if (response.statusCode >= 200 && response.statusCode < 300 && mounted) {
+          final body = json.decode(response.body);
+          final txs = body is Map<String, dynamic> ? body['transactions'] : null;
+          if (txs is List && txs.isNotEmpty) {
+            final mapped = txs.map<(String, String, String, double)>((tx) {
+              final map = tx is Map<String, dynamic> ? tx : <String, dynamic>{};
+              final title = (map['address'] ?? map['to'] ?? map['transactionType'] ?? 'Transfer').toString();
+              final sub = (map['transactionType'] ?? 'FUSDT').toString();
+              final amt = (map['amount'] ?? '0').toString();
+              final numVal = double.tryParse(amt) ?? 0.0;
+              return (title, sub, amt, numVal);
+            }).toList();
+            setState(() {
+              _tokens = mapped;
+            });
+          }
+        }
+      } catch (_) {}
+    }
+  }
+
+  void _onReceiveTap() {
+    final info = (_userAddress != null && _userAddress!.isNotEmpty)
+        ? 'Address: $_userAddress'
+        : 'No address returned yet from backend';
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(info)));
+  }
+
+  Future<void> _onSendTap() async {
+    final toController = TextEditingController();
+    final amountController = TextEditingController();
+
+    final submitted = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Send Transfer'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: toController,
+              decoration: const InputDecoration(labelText: 'Recipient Address'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: amountController,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Amount'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Send'),
+          ),
+        ],
+      ),
+    );
+
+    if (submitted != true || !mounted) return;
+    final to = toController.text.trim();
+    final amount = amountController.text.trim();
+    if (to.isEmpty || amount.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter recipient address and amount')),
+      );
+      return;
+    }
+
+    try {
+      final response = await http.post(
+        Uri.parse('$_baseUrl/api/token/transfer'),
+        headers: {
+          'Content-Type': 'application/json',
+          if (_token != null && _token!.isNotEmpty) 'Authorization': 'Bearer $_token',
+        },
+        body: jsonEncode({
+          'to': to,
+          'recipient': to,
+          'address': to,
+          'amount': amount,
+          if (_userAddress != null && _userAddress!.isNotEmpty) 'from': _userAddress,
+        }),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Transfer (${response.statusCode}): ${response.body}')),
+      );
+      await _loadAndSyncFromBackend();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error: $e')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool isIOS = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
@@ -72,7 +281,7 @@ class HomeScreen extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(
-          'Hello, Jade',
+          _greetingName,
           style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
         ),
         CircleAvatar(
@@ -95,7 +304,7 @@ class HomeScreen extends StatelessWidget {
         Row(
           children: [
             Text(
-              '\$789,67,00',
+              _balanceText,
               style: TextStyle(color: Colors.white, fontSize: 36, fontWeight: FontWeight.bold),
             ),
             SizedBox(width: 8),
@@ -109,25 +318,28 @@ class HomeScreen extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
-        _buildActionButton('Send', Iconsax.send_1),
-        _buildActionButton('Receive', Iconsax.receive_square),
+        _buildActionButton('Send', Iconsax.send_1, onTap: _onSendTap),
+        _buildActionButton('Receive', Iconsax.receive_square, onTap: _onReceiveTap),
       ],
     );
   }
 
-  Widget _buildActionButton(String label, IconData icon) {
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.2),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, color: Colors.white, size: 20),
-          SizedBox(width: 8),
-          Text(label, style: TextStyle(color: Colors.white)),
-        ],
+  Widget _buildActionButton(String label, IconData icon, {VoidCallback? onTap}) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.white.withOpacity(0.2),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: Colors.white, size: 20),
+            SizedBox(width: 8),
+            Text(label, style: TextStyle(color: Colors.white)),
+          ],
+        ),
       ),
     );
   }
@@ -138,9 +350,15 @@ class HomeScreen extends StatelessWidget {
       children: [
         Row(
           children: [
-            _buildTab('Tokens', isSelected: true),
+            GestureDetector(
+              onTap: () => setState(() => _selectedTabIndex = 0),
+              child: _buildTab('Tokens', isSelected: _selectedTabIndex == 0),
+            ),
             SizedBox(width: 16),
-            _buildTab('Flash USDT', isSelected: false),
+            GestureDetector(
+              onTap: () => setState(() => _selectedTabIndex = 1),
+              child: _buildTab('Flash USDT', isSelected: _selectedTabIndex == 1),
+            ),
           ],
         ),
       ],
@@ -159,38 +377,15 @@ class HomeScreen extends StatelessWidget {
   }
 
   Widget _buildTokensList() {
-    final tokens = [
-      ('xnbwhbnwuhujqioq', '9.80 FUSDT', '\$789,67,00', 44890.45),
-      ('oqodijdinwnoicja', '9.80 FUSDT', '\$789,67,00', 24.90),
-      ('abbdbbdhuwiqwjiq', '9.80 FUSDT', '\$789,67,00', -340.90),
-      ('uquiqqkkieyuchiq', '9.80 FUSDT', '\$789,67,00', 44890.45),
-      ('isjhcgcbicbnjhcn', '9.80 FUSDT', '\$789,67,00', 24.90),
-      ('cjsjnmcxkzkmxngq', '9.80 FUSDT', '\$789,67,00', -340.90),
-      ('xnbwhbnwuhujqioq', '9.80 FUSDT', '\$789,67,00', 44890.45),
-      ('oqodijdinwnoicja', '9.80 FUSDT', '\$789,67,00', 24.90),
-      ('xnbwhbnwuhujqioq', '9.80 FUSDT', '\$789,67,00', 44890.45),
-      ('oqodijdinwnoicja', '9.80 FUSDT', '\$789,67,00', 24.90),
-      ('abbdbbdhuwiqwjiq', '9.80 FUSDT', '\$789,67,00', -340.90),
-      ('uquiqqkkieyuchiq', '9.80 FUSDT', '\$789,67,00', 44890.45),
-      ('isjhcgcbicbnjhcn', '9.80 FUSDT', '\$789,67,00', 24.90),
-      ('cjsjnmcxkzkmxngq', '9.80 FUSDT', '\$789,67,00', -340.90),
-      ('xnbwhbnwuhujqioq', '9.80 FUSDT', '\$789,67,00', 44890.45),
-      ('oqodijdinwnoicja', '9.80 FUSDT', '\$789,67,00', 24.90),
-      ('xnbwhbnwuhujqioq', '9.80 FUSDT', '\$789,67,00', 44890.45),
-      ('oqodijdinwnoicja', '9.80 FUSDT', '\$789,67,00', 24.90),
-      ('abbdbbdhuwiqwjiq', '9.80 FUSDT', '\$789,67,00', -340.90),
-      ('uquiqqkkieyuchiq', '9.80 FUSDT', '\$789,67,00', 44890.45),
-      ('isjhcgcbicbnjhcn', '9.80 FUSDT', '\$789,67,00', 24.90),
-      ('cjsjnmcxkzkmxngq', '9.80 FUSDT', '\$789,67,00', -340.90),
-      ('xnbwhbnwuhujqioq', '9.80 FUSDT', '\$789,67,00', 44890.45),
-      ('oqodijdinwnoicja', '9.80 FUSDT', '\$789,67,00', 24.90),
-    ];
+    final visibleTokens = _selectedTabIndex == 1
+        ? _tokens.where((t) => t.$2.contains('FUSDT')).toList()
+        : _tokens;
 
     return ListView.separated(
-      itemCount: tokens.length,
+      itemCount: visibleTokens.length,
       separatorBuilder: (context, index) => Divider(color: Colors.white24),
       itemBuilder: (context, index) {
-        final token = tokens[index];
+        final token = visibleTokens[index];
         return ListTile(
           leading: CircleAvatar(),
           title: Text(token.$1, style: TextStyle(color: Colors.white)),
