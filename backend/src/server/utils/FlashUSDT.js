@@ -17,14 +17,20 @@ let FlashUSDT = null;
 
 if (fs.existsSync(artifactPath)) {
   const artifact = JSON.parse(fs.readFileSync(artifactPath, 'utf8'));
-  const contractAddress =
+  const networkEntry = Object.values(artifact.networks || {}).find((n) => n && n.address);
+  const contractAddress = (
     process.env.FLASH_USDT_CONTRACT_ADDRESS ||
-    Object.values(artifact.networks || {}).find((n) => n?.address)?.address;
+    process.env.FLASHUSDT_ADDRESS ||
+    (networkEntry ? networkEntry.address : '') ||
+    ''
+  ).trim();
 
-  if (contractAddress && Array.isArray(artifact.abi)) {
+  if (contractAddress && Array.isArray(artifact.abi) && artifact.abi.length > 0) {
     const tronWeb = new TronWeb({
-      fullHost: process.env.TRON_FULL_HOST || 'https://api.trongrid.io',
-      privateKey: process.env.TRON_PRIVATE_KEY,
+      fullHost: (process.env.TRON_FULL_HOST || 'https://api.trongrid.io').trim(),
+      ...(process.env.TRON_PRIVATE_KEY
+        ? { privateKey: process.env.TRON_PRIVATE_KEY.trim() }
+        : {}),
     });
 
     FlashUSDT = await tronWeb.contract(artifact.abi, contractAddress);
