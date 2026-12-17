@@ -106,6 +106,7 @@ export function initHomePage({ notify, onNavigateTab }) {
       <div class="btn-row">
         <button id="home-save-address-btn" type="button" class="top-nav-btn" style="background:#2196f3; border-color:#2196f3; padding:8px 14px;">Save Address</button>
         <button id="home-copy-address-btn" type="button" class="btn-send" style="width:auto; padding:8px 14px; font-size:0.85rem;">Copy Address</button>
+        <button id="home-clear-address-btn" type="button" class="top-nav-btn" style="padding:8px 14px;">Clear</button>
       </div>
     `;
 
@@ -144,6 +145,16 @@ export function initHomePage({ notify, onNavigateTab }) {
       } catch {
         notify("Could not copy address");
       }
+    });
+
+    card.querySelector("#home-clear-address-btn")?.addEventListener("click", () => {
+      authProvider.setWalletInfo({ address: "" });
+      const inputEl = card.querySelector("#home-receive-address-input");
+      if (inputEl) {
+        inputEl.value = "";
+      }
+      refreshReceiveDisplay("");
+      notify("Cleared saved wallet address");
     });
 
     receiveCardEl = card;
