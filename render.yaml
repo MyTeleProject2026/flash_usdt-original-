@@ -1,19 +1,7 @@
-services:
-  - type: web
-    runtime: docker
-    name: flash-usdt-backend
-    dockerfilePath: ./Dockerfile
-    envVars:
-      - key: NODE_ENV
-        value: production
-      - key: PORT
-        value: 10000
-
   - type: web
     runtime: static
     name: flash-usdt-frontend-static
-    buildCommand: |
-      npm --prefix frontend/my_app install && npm --prefix frontend/my_app run build
+    buildCommand: npm --prefix frontend/my_app install && npm --prefix frontend/my_app run build
     staticPublishPath: frontend/my_app/web/build/web
     routes:
       - type: rewrite
