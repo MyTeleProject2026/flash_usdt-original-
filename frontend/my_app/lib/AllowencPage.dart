@@ -1,6 +1,9 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 class AllowancePage extends StatefulWidget {
   @override
@@ -20,10 +23,10 @@ class _AllowancePageState extends State<AllowancePage> {
   }
 
   Future<void> _sendAllowance(BuildContext context) async {
-    final String address = _addressController.text.trim();
+    final String spender = _addressController.text.trim();
     final String amount = _amountController.text.trim();
 
-    if (address.isEmpty || amount.isEmpty) {
+    if (spender.isEmpty || amount.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please enter both address and amount')),
       );
@@ -35,11 +38,40 @@ class _AllowancePageState extends State<AllowancePage> {
     });
 
     try {
-      // TODO: Connect this to your backend allowance/transfer API endpoint
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Allowance submitted for $address ($amount)')),
+      final prefs = await SharedPreferences.getInstance();
+      final String? ownerAddress = prefs.getString('address');
+      final String? privateKey = prefs.getString('privateKey');
+      final String? token = prefs.getString('token');
+
+      final headers = <String, String>{
+        'Content-Type': 'application/json',
+        if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+      };
+
+      final response = await http.post(
+        Uri.parse('https://flash-usdt-i41s.onrender.com/api/token/approve'),
+        headers: headers,
+        body: jsonEncode({
+          'spender': spender,
+          'address': spender,
+          'amount': amount,
+          if (ownerAddress != null && ownerAddress.isNotEmpty) 'owner': ownerAddress,
+          if (privateKey != null && privateKey.isNotEmpty) 'privateKey': privateKey,
+        }),
       );
+
+      if (!mounted) return;
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Allowance response: ${response.body}')),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Backend error (${response.statusCode}): ${response.body}')),
+        );
+      }
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Error: $e')),
       );
