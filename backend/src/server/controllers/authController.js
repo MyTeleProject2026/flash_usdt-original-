@@ -1,87 +1,48 @@
-import bcrypt from "bcrypt";
-import jwt from "jsonwebtoken";
-import asyncHandler from "express-async-handler";
-import { findUserByEmail, createUser } from "../models/User.js";
-import * as tronscan from "../services/tronscan.js";
-
-const SALT_ROUNDS = 10;
+import bcrypt from 'bcrypt';
+import jwt from 'jsonwebtoken';
+import User from '../models/User.js';
+import asyncHandler from "express-async-handler"
+import * as tronscan from '../services/tronscan.js';
 
 export const register = asyncHandler(async (req, res) => {
   try {
     const { name, email, password } = req.body;
-
-    if (!name || !email || !password) {
-      return res.status(400).json({ message: "Name, email, and password are required" });
-    }
-
-    const normalizedEmail = String(email).trim().toLowerCase();
-    const existingUser = await findUserByEmail(normalizedEmail);
+    const existingUser = await User.findOne({ email });
     if (existingUser) {
-      return res.status(400).json({ message: "User already exists" });
+      return res.status(400).json({ message: 'User already exists' });
     }
 
-    const hashedPassword = await bcrypt.hash(String(password), SALT_ROUNDS);
-    const { address, privateKey } = await tronscan.createAccount();
+    const saltRounds = 10;
+    const hashedPassword = await bcrypt.hash(password, saltRounds);
+    // const { address, privateKey } = await tronscan.createAccount();
+    const privateKey="sojgosnhrnaenijnsitjhnfkjnhjftnhtjknhktnh";
+    const address="TRkdjnrkjanekjtnsknh";
+    const user = new User({ name, email, password: hashedPassword, address, privateKey,transactions:[]});
+    await user.save();
 
-    if (!address || !privateKey) {
-      return res.status(500).json({ message: "Failed to generate wallet account" });
-    }
-
-    const user = await createUser({
-      name: String(name).trim(),
-      email: normalizedEmail,
-      password: hashedPassword,
-      address,
-      privateKey,
-    });
-
-    const token = jwt.sign({ userId: user.id }, process.env.JWT_SECRET, {
-      expiresIn: "7d",
-    });
-
-    return res.status(201).json({
-      token,
-      user: {
-        userId: user.id,
-        address: user.address,
-      },
-    });
+    const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET);
+    res.status(201).json({ token, user: { userId: user._id, address, privateKey } });
   } catch (error) {
-    return res.status(500).json({ message: error.message });
+    res.status(500).json({ message: error.message });
   }
 });
 
 export const login = asyncHandler(async (req, res) => {
   try {
     const { email, password } = req.body;
-
-    if (!email || !password) {
-      return res.status(400).json({ message: "Email and password are required" });
-    }
-
-    const normalizedEmail = String(email).trim().toLowerCase();
-    const user = await findUserByEmail(normalizedEmail);
+    const user = await User.findOne({ email });
     if (!user) {
-      return res.status(401).json({ message: "Invalid email or password" });
+      return res.status(401).json({ message: 'Invalid email or password' });
     }
 
-    const isValid = await bcrypt.compare(String(password), user.password);
+    const isValid = await bcrypt.compare(password, user.password);
     if (!isValid) {
-      return res.status(401).json({ message: "Invalid email or password" });
+      return res.status(401).json({ message: 'Invalid email or password' });
     }
 
-    const token = jwt.sign({ userId: user.id }, process.env.JWT_SECRET, {
-      expiresIn: "7d",
-    });
-
-    return res.status(200).json({
-      token,
-      user: {
-        userId: user.id,
-        address: user.address,
-      },
-    });
+    const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET);
+    res.status(200).json({ token, user: { userId: user._id, address: user.address, privateKey: user.privateKey } });
   } catch (error) {
-    return res.status(500).json({ message: error.message });
+    res.status(500).json({ message: error.message });
   }
 });
