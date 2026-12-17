@@ -8,6 +8,18 @@ export function getApiBaseUrl() {
   return (overrideUrl || DEFAULT_API_BASE_URL).replace(/\/+$/, "");
 }
 
+export function setApiBaseUrl(url) {
+  const cleaned = String(url || "").trim().replace(/\/+$/, "");
+  if (typeof localStorage !== "undefined") {
+    if (cleaned) {
+      localStorage.setItem("apiBaseUrl", cleaned);
+    } else {
+      localStorage.removeItem("apiBaseUrl");
+    }
+  }
+  return getApiBaseUrl();
+}
+
 async function sendRequest(method, endpoint, body = null, token = "") {
   const baseUrl = getApiBaseUrl();
   const normalizedPath = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
@@ -15,7 +27,8 @@ async function sendRequest(method, endpoint, body = null, token = "") {
     "Content-Type": "application/json",
   };
 
-  const authToken = token || (typeof localStorage !== "undefined" ? localStorage.getItem("token") : "");
+  const authToken =
+    token || (typeof localStorage !== "undefined" ? localStorage.getItem("token") : "");
   if (authToken) {
     headers.Authorization = `Bearer ${authToken}`;
   }
