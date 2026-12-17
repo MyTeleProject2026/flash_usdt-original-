@@ -1,43 +1,63 @@
-export function renderTopNav({
-  title = "Flash USDT",
-  leading = null,
-  actions = [],
-} = {}) {
-  const barEl = document.getElementById("custom-top-nav");
-  const titleEl = document.getElementById("custom-nav-title");
+export function initCustomNavigation({ bottomNav, onLogout } = {}) {
+  const topNav = document.getElementById("custom-top-nav");
   const leadingEl = document.getElementById("custom-nav-leading");
+  const titleEl = document.getElementById("custom-nav-title");
   const actionsEl = document.getElementById("custom-nav-actions");
 
-  if (!barEl || !titleEl || !leadingEl || !actionsEl) return;
+  const screens = {
+    login: document.getElementById("screen-login"),
+    "create-account": document.getElementById("screen-create-account"),
+    "main-tabs": document.getElementById("screen-main-tabs"),
+  };
 
-  titleEl.textContent = title;
-
-  leadingEl.innerHTML = "";
-  if (leading && leading.label) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "top-nav-btn";
-    btn.textContent = leading.label;
-    if (leading.ariaLabel) btn.setAttribute("aria-label", leading.ariaLabel);
-    btn.addEventListener("click", () => {
-      if (typeof leading.onClick === "function") leading.onClick();
+  function showScreen(screenName) {
+    Object.entries(screens).forEach(([key, el]) => {
+      if (el) {
+        el.classList.toggle("active", key === screenName);
+      }
     });
-    leadingEl.appendChild(btn);
+
+    const isMainApp = screenName === "main-tabs";
+    if (topNav) topNav.classList.toggle("hidden", !isMainApp);
+    if (bottomNav && typeof bottomNav.setVisible === "function") {
+      bottomNav.setVisible(isMainApp);
+    }
   }
 
-  actionsEl.innerHTML = "";
-  if (Array.isArray(actions) && actions.length > 0) {
-    actions.forEach((act) => {
-      if (!act || !act.label) return;
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "top-nav-btn";
-      btn.textContent = act.label;
-      if (act.ariaLabel) btn.setAttribute("aria-label", act.ariaLabel);
-      btn.addEventListener("click", () => {
-        if (typeof act.onClick === "function") act.onClick();
-      });
-      actionsEl.appendChild(btn);
-    });
+  function configureHeader({ title = "Flash USDT", showBack = false, onBack = null, showLogout = true } = {}) {
+    if (titleEl) titleEl.textContent = title;
+
+    if (leadingEl) {
+      leadingEl.innerHTML = "";
+      if (showBack) {
+        const backBtn = document.createElement("button");
+        backBtn.type = "button";
+        backBtn.className = "top-nav-btn";
+        backBtn.textContent = "Back";
+        backBtn.addEventListener("click", () => {
+          if (typeof onBack === "function") onBack();
+        });
+        leadingEl.appendChild(backBtn);
+      }
+    }
+
+    if (actionsEl) {
+      actionsEl.innerHTML = "";
+      if (showLogout) {
+        const logoutBtn = document.createElement("button");
+        logoutBtn.type = "button";
+        logoutBtn.className = "top-nav-btn";
+        logoutBtn.textContent = "Logout";
+        logoutBtn.addEventListener("click", () => {
+          if (typeof onLogout === "function") onLogout();
+        });
+        actionsEl.appendChild(logoutBtn);
+      }
+    }
   }
+
+  return {
+    showScreen,
+    configureHeader,
+  };
 }
