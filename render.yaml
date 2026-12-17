@@ -13,7 +13,7 @@ services:
     runtime: static
     name: flash-usdt-frontend-static
     buildCommand: |
-      npm --prefix frontend/my_app install && npm --prefix frontend/my_app run build
+      npm --prefix frontend/my_app run build
     staticPublishPath: frontend/my_app/web/build/web
     routes:
       - type: rewrite
