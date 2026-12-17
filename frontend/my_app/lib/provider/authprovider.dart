@@ -83,7 +83,7 @@ class authprovider with ChangeNotifier {
 
     try {
       final response = await http.post(
-        Uri.parse('https://flash-usdt-i41s.onrender.com/login'),
+        Uri.parse('https://flash-usdt-i41s.onrender.com/api/auth/login'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'email': _email,
