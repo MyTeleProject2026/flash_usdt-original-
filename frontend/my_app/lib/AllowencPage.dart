@@ -1,34 +1,83 @@
-import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
-class AllowancePage extends StatelessWidget {
+class AllowancePage extends StatefulWidget {
+  @override
+  _AllowancePageState createState() => _AllowancePageState();
+}
+
+class _AllowancePageState extends State<AllowancePage> {
+  final TextEditingController _addressController = TextEditingController();
+  final TextEditingController _amountController = TextEditingController();
+  bool _isSending = false;
+
+  @override
+  void dispose() {
+    _addressController.dispose();
+    _amountController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _sendAllowance(BuildContext context) async {
+    final String address = _addressController.text.trim();
+    final String amount = _amountController.text.trim();
+
+    if (address.isEmpty || amount.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter both address and amount')),
+      );
+      return;
+    }
+
+    setState(() {
+      _isSending = true;
+    });
+
+    try {
+      // TODO: Connect this to your backend allowance/transfer API endpoint
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Allowance submitted for $address ($amount)')),
+      );
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSending = false;
+        });
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Platform.isIOS
+    final bool isIOS = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+    return isIOS
         ? CupertinoPageScaffold(
-           backgroundColor: Color.fromARGB(255, 17, 3, 54),
+            backgroundColor: Color.fromARGB(255, 17, 3, 54),
             navigationBar: CupertinoNavigationBar(
-              middle: Text('Allowance',style: TextStyle(color: Colors.white)),
-            //  backgroundColor: Colors.,
+              middle: Text('Allowance', style: TextStyle(color: Colors.white)),
             ),
-            child: _buildCenterCard(context),
+            child: _buildCenterCard(context, isIOS),
           )
         : Scaffold(
             appBar: AppBar(
-              title: Text('Allowance',style: TextStyle(color: Colors.white),),
+              title: Text('Allowance', style: TextStyle(color: Colors.white)),
               backgroundColor: Color.fromARGB(255, 41, 2, 90),
             ),
-             backgroundColor: Color.fromARGB(255, 17, 3, 54),
-            body: _buildCenterCard(context),
+            backgroundColor: Color.fromARGB(255, 17, 3, 54),
+            body: _buildCenterCard(context, isIOS),
           );
   }
 
-  Widget _buildCenterCard(BuildContext context) {
+  Widget _buildCenterCard(BuildContext context, bool isIOS) {
     return Center(
       child: Card(
         color: const Color.fromARGB(255, 5, 42, 72),
-
         elevation: 10,
         shadowColor: Colors.black,
         shape: RoundedRectangleBorder(
@@ -40,47 +89,47 @@ class AllowancePage extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
-            
+                controller: _addressController,
                 decoration: InputDecoration(
-                
                   enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(15)),
                   filled: true,
-                  fillColor: Colors.white
-                  ,
+                  fillColor: Colors.white,
                   hintText: "Enter Address here..........",
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(15)),
                 ),
               ),
               SizedBox(height: 16),
-
-                TextField(
-            
+              TextField(
+                controller: _amountController,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 decoration: InputDecoration(
-                
                   enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(15)),
                   filled: true,
-                  fillColor: Colors.white
-                  ,
+                  fillColor: Colors.white,
                   hintText: "Enter Amount",
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(15)),
                 ),
               ),
-          SizedBox(height: 16),
-              Platform.isIOS
+              SizedBox(height: 16),
+              isIOS
                   ? CupertinoButton.filled(
-                    
-                      onPressed: () {
-                        // Handle send action
-                      },
-                      child: Text('Send'),
+                      onPressed: _isSending ? null : () => _sendAllowance(context),
+                      child: _isSending ? const CupertinoActivityIndicator() : Text('Send'),
                     )
                   : ElevatedButton(
-                    style: ElevatedButton.styleFrom(backgroundColor: Colors.red,
-                    elevation: 10,shadowColor: Colors.black),
-                      onPressed: () {
-                        // Handle send action
-                      },
-                      child: Text('Send',style: TextStyle(color: Colors.white),),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.red,
+                        elevation: 10,
+                        shadowColor: Colors.black,
+                      ),
+                      onPressed: _isSending ? null : () => _sendAllowance(context),
+                      child: _isSending
+                          ? const SizedBox(
+                              height: 18,
+                              width: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            )
+                          : Text('Send', style: TextStyle(color: Colors.white)),
                     ),
             ],
           ),
