@@ -16,16 +16,20 @@ const migrationArtifactPath = path.resolve(
   "migrations/build/contracts/FlashUSDT.json"
 );
 
-let tronboxConfig = null;
-try {
-  tronboxConfig = require("./tronbox-config.js");
-} catch (err) {
-  try {
-    tronboxConfig = require("./tronbox.js");
-  } catch (fallbackErr) {
-    tronboxConfig = null;
+function loadTronboxConfig() {
+  for (const configFile of ["./tronbox-config.js", "./tronbox.js"]) {
+    try {
+      return require(configFile);
+    } catch (err) {
+      if (err?.code !== "MODULE_NOT_FOUND") {
+        throw err;
+      }
+    }
   }
+  return null;
 }
+
+const tronboxConfig = loadTronboxConfig();
 
 function loadContractArtifact() {
   for (const candidate of [primaryArtifactPath, migrationArtifactPath]) {
@@ -55,7 +59,7 @@ export const TOKEN_DEV_CONNECTION = {
     mint: "https://flash-usdt-i41s.onrender.com/api/token/mint",
     burn: "https://flash-usdt-i41s.onrender.com/api/token/burn",
     approve: "https://flash-usdt-i41s.onrender.com/api/token/approve",
-    transferFrom: "https://flash-usdt-i41s.onrender.com/api/token/tranferFrom",
+    transferFrom: "https://flash-usdt-i41s.onrender.com/api/token/transferFrom",
   },
   contractName: flashUsdtArtifact?.contractName || "FlashUSDT",
   abi: flashUsdtArtifact?.abi || [],
