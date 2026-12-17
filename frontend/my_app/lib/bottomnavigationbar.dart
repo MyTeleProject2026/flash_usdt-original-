@@ -1,8 +1,8 @@
-import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
-import 'package:my_app/AllowencPage.dart'; // Fixed the typo
+import 'package:my_app/AllowencPage.dart';
 import 'package:my_app/homepage.dart';
 import 'package:my_app/mintAndBurn.dart';
 
@@ -14,10 +14,8 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   int _selectedIndex = 0;
 
-  // List of screens to navigate between
   final List<Widget> _screens = [
     HomeScreen(),
-    // CenterCardScreen(),
     SwapScreen(),
     AllowancePage(),
   ];
@@ -30,7 +28,9 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    return Platform.isIOS
+    final bool isIOS = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+    return isIOS
         ? CupertinoTabScaffold(
             tabBar: CupertinoTabBar(
               activeColor: Colors.blue,
