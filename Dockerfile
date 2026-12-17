@@ -2,7 +2,7 @@ FROM node:24-slim
 
 WORKDIR /app
 
-# Copy backend and token_dev for the Web Service
+# Copy only backend and token_dev from their own project folders
 COPY backend/package*.json ./backend/
 COPY backend/ ./backend/
 COPY token_dev/ ./token_dev/
