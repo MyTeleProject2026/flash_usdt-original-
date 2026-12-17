@@ -77,7 +77,7 @@ class authprovider with ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> login() async {
+  Future<bool> login() async {
     _isLoading = true;
     notifyListeners();
 
@@ -92,14 +92,21 @@ class authprovider with ChangeNotifier {
       );
 
       if (response.statusCode == 200) {
-        // Handle successful login
+        final data = json.decode(response.body);
+        if (data is Map<String, dynamic> && data['token'] != null) {
+          _token = data['token'].toString();
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString('token', _token!);
+        }
         print('Login successful');
+        return true;
       } else {
-        // Handle error response
         print('Login failed');
+        return false;
       }
     } catch (e) {
       print('Error occurred: $e');
+      return false;
     } finally {
       _isLoading = false;
       notifyListeners();
