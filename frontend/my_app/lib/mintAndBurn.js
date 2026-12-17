@@ -2,156 +2,111 @@ import { postJson } from "./all_connections_api.js";
 import { authProvider } from "./provider/authprovider.js";
 
 const TOKEN_META = {
-  BNB: { color: "#ffb300", bal: "48.9308", usd: "$14,550.90", rate: "1BNB=0.0145ETH" },
-  ETH: { color: "#2196f3", bal: "0.7042", usd: "$14,550.90", rate: "1ETH=68.9655BNB" },
-  FUSDT: { color: "#26a69a", bal: "9.8000", usd: "$789,67,00", rate: "1FUSDT=1.00USD" },
-  USDT: { color: "#16a34a", bal: "100.0000", usd: "$100.00", rate: "1USDT=1.00USD" },
+  BNB: { badge: "B", color: "#ffb300", bal: "48.9308", usdPerUnit: 377.945 },
+  ETH: { badge: "E", color: "#2196f3", bal: "0.7042", usdPerUnit: 377.945 },
+  FUSDT: { badge: "F", color: "#00b894", bal: "1000.00", usdPerUnit: 1.0 },
+  USDT: { badge: "U", color: "#26a69a", bal: "2500.00", usdPerUnit: 1.0 },
 };
 
-export function initMintAndBurn({ notify }) {
-  let fromToken = "BNB";
-  let toToken = "ETH";
-  let amount = "38.50";
-  let isSubmitting = false;
-
-  const fromSelectEl = document.getElementById("swap-from-select");
-  const toSelectEl = document.getElementById("swap-to-select");
-  const amountInputEl = document.getElementById("swap-amount-input");
-  const fromSymbolEl = document.getElementById("swap-from-symbol");
-  const fromBadgeEl = document.getElementById("swap-from-badge");
-  const fromBalEl = document.getElementById("swap-from-bal");
-  const fromUsdEl = document.getElementById("swap-from-usd");
-  const toSymbolEl = document.getElementById("swap-to-symbol");
-  const toBadgeEl = document.getElementById("swap-to-badge");
-  const toBalEl = document.getElementById("swap-to-bal");
-  const toUsdEl = document.getElementById("swap-to-usd");
-  const rateEl = document.getElementById("swap-rate-text");
+export function initMintAndBurnPage({ notify }) {
+  const fromSelect = document.getElementById("swap-from-select");
+  const toSelect = document.getElementById("swap-to-select");
+  const fromBadge = document.getElementById("swap-from-badge");
+  const fromSymbol = document.getElementById("swap-from-symbol");
+  const fromBal = document.getElementById("swap-from-bal");
+  const amountInput = document.getElementById("swap-amount-input");
+  const fromUsd = document.getElementById("swap-from-usd");
   const flipBtn = document.getElementById("swap-flip-btn");
+  const toBadge = document.getElementById("swap-to-badge");
+  const toSymbol = document.getElementById("swap-to-symbol");
+  const toBal = document.getElementById("swap-to-bal");
+  const toAmount = document.getElementById("swap-to-amount");
+  const toUsd = document.getElementById("swap-to-usd");
+  const rateText = document.getElementById("swap-rate-text");
   const submitBtn = document.getElementById("swap-submit-btn");
   const analyticsBtn = document.getElementById("swap-analytics-btn");
 
-  function getMeta(sym) {
-    return TOKEN_META[sym] || TOKEN_META.BNB;
+  function syncPreview() {
+    const fromKey = fromSelect?.value || "BNB";
+    const toKey = toSelect?.value || "ETH";
+    const fromMeta = TOKEN_META[fromKey] || TOKEN_META.BNB;
+    const toMeta = TOKEN_META[toKey] || TOKEN_META.ETH;
+
+    const numericAmount = parseFloat((amountInput?.value || "0").replace(/,/g, ""));
+    const safeAmount = Number.isFinite(numericAmount) && numericAmount >= 0 ? numericAmount : 0;
+
+    if (fromBadge) {
+      fromBadge.textContent = fromMeta.badge;
+      fromBadge.style.background = fromMeta.color;
+    }
+    if (fromSymbol) fromSymbol.textContent = fromKey;
+    if (fromBal) fromBal.textContent = `Bal: ${fromMeta.bal}`;
+
+    if (toBadge) {
+      toBadge.textContent = toMeta.badge;
+      toBadge.style.background = toMeta.color;
+    }
+    if (toSymbol) toSymbol.textContent = toKey;
+    if (toBal) toBal.textContent = `Bal: ${toMeta.bal}`;
+
+    const usdVal = safeAmount * fromMeta.usdPerUnit;
+    if (fromUsd) fromUsd.textContent = `$${usdVal.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    if (toAmount) toAmount.textContent = safeAmount.toFixed(2);
+    if (toUsd) toUsd.textContent = `$${usdVal.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    if (rateText) rateText.textContent = `1${fromKey}=0.0145${toKey}`;
   }
 
-  function renderSwapState() {
-    const fMeta = getMeta(fromToken);
-    const tMeta = getMeta(toToken);
-
-    if (fromSelectEl && fromSelectEl.value !== fromToken) fromSelectEl.value = fromToken;
-    if (toSelectEl && toSelectEl.value !== toToken) toSelectEl.value = toToken;
-    if (amountInputEl && document.activeElement !== amountInputEl) {
-      amountInputEl.value = amount;
-    }
-
-    if (fromSymbolEl) fromSymbolEl.textContent = fromToken;
-    if (fromBadgeEl) {
-      fromBadgeEl.textContent = fromToken[0] || "B";
-      fromBadgeEl.style.background = fMeta.color;
-    }
-    if (fromBalEl) fromBalEl.textContent = `Bal: ${fMeta.bal}`;
-    if (fromUsdEl) fromUsdEl.textContent = fMeta.usd;
-
-    if (toSymbolEl) toSymbolEl.textContent = toToken;
-    if (toBadgeEl) {
-      toBadgeEl.textContent = toToken[0] || "E";
-      toBadgeEl.style.background = tMeta.color;
-    }
-    if (toBalEl) toBalEl.textContent = `Bal: ${tMeta.bal}`;
-    if (toUsdEl) toUsdEl.textContent = tMeta.usd;
-
-    if (rateEl) rateEl.textContent = fMeta.rate;
-
-    if (submitBtn) {
-      submitBtn.disabled = isSubmitting;
-      submitBtn.textContent = isSubmitting ? "Processing..." : "Swap";
-    }
-  }
-
-  fromSelectEl?.addEventListener("change", (e) => {
-    fromToken = e.target.value;
-    renderSwapState();
-  });
-
-  toSelectEl?.addEventListener("change", (e) => {
-    toToken = e.target.value;
-    renderSwapState();
-  });
-
-  amountInputEl?.addEventListener("input", (e) => {
-    amount = e.target.value;
-  });
+  fromSelect?.addEventListener("change", syncPreview);
+  toSelect?.addEventListener("change", syncPreview);
+  amountInput?.addEventListener("input", syncPreview);
 
   flipBtn?.addEventListener("click", () => {
-    const temp = fromToken;
-    fromToken = toToken;
-    toToken = temp;
-    renderSwapState();
+    if (!fromSelect || !toSelect) return;
+    const prevFrom = fromSelect.value;
+    fromSelect.value = toSelect.value;
+    toSelect.value = prevFrom;
+    syncPreview();
   });
 
   submitBtn?.addEventListener("click", async () => {
-    if (isSubmitting) return;
-    const cleanAmount = (amountInputEl?.value || amount || "").trim();
-    if (!cleanAmount) {
-      notify("Please enter an amount");
+    const fromKey = fromSelect?.value || "BNB";
+    const rawAmount = (amountInput?.value || "").trim();
+    const account = authProvider.address || localStorage.getItem("address") || "";
+    const token = authProvider.token || localStorage.getItem("token") || "";
+
+    if (!rawAmount || Number(rawAmount) <= 0) {
+      notify("Enter a valid amount");
       return;
     }
-    amount = cleanAmount;
-    isSubmitting = true;
-    renderSwapState();
 
+    if (submitBtn) submitBtn.disabled = true;
     try {
-      const token = authProvider.token || localStorage.getItem("token") || "";
-      const address = authProvider.address || localStorage.getItem("address") || "";
-      const privateKey = authProvider.privateKey || localStorage.getItem("privateKey") || "";
-      const endpoint =
-        fromToken.toUpperCase() === "FUSDT" ? "/api/token/burn" : "/api/token/mint";
-
-      const payload = {
-        amount,
-        token: fromToken,
-        fromToken,
-        toToken,
-      };
-      if (address) payload.address = address;
-      if (privateKey) payload.privateKey = privateKey;
+      const isBurn = fromKey === "FUSDT";
+      const endpoint = isBurn ? "/api/token/burn" : "/api/token/mint";
+      const payload = isBurn
+        ? {
+            amount: rawAmount,
+            ...(account ? { account, address: account } : {}),
+            ...(authProvider.privateKey ? { privateKey: authProvider.privateKey } : {}),
+          }
+        : {
+            account,
+            amount: rawAmount,
+          };
 
       const res = await postJson(endpoint, payload, token);
-      notify(`${endpoint} (${res.status}): ${res.rawText}`);
-      authProvider.emit("token:action-completed", {
-        endpoint,
-        fromToken,
-        toToken,
-        amount,
-        res,
-      });
+      notify(`${isBurn ? "Burn" : "Mint"} (${res.status}): ${res.rawText}`);
+      authProvider.emit("token:action-completed", { endpoint, res });
     } catch (err) {
       notify(`Error: ${err.message}`);
     } finally {
-      isSubmitting = false;
-      renderSwapState();
+      if (submitBtn) submitBtn.disabled = false;
     }
   });
 
-  analyticsBtn?.addEventListener("click", async () => {
-    try {
-      const token = authProvider.token || localStorage.getItem("token") || "";
-      const address = authProvider.address || localStorage.getItem("address") || "";
-      const payload = address ? { address } : {};
-
-      const res = await postJson("/api/token/balance", payload, token);
-      notify(`Analytics (${res.status}): ${res.rawText}`);
-    } catch (err) {
-      notify(`Analytics error: ${err.message}`);
-    }
+  analyticsBtn?.addEventListener("click", () => {
+    notify(`Active pair: ${fromSelect?.value || "BNB"} -> ${toSelect?.value || "ETH"}`);
   });
 
-  authProvider.on("token:selected", ({ token }) => {
-    if (token && TOKEN_META[token]) {
-      fromToken = token;
-      renderSwapState();
-    }
-  });
-
-  renderSwapState();
+  syncPreview();
 }
