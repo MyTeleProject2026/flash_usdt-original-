@@ -1,6 +1,9 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 class SwapScreen extends StatefulWidget {
   @override
@@ -8,8 +11,94 @@ class SwapScreen extends StatefulWidget {
 }
 
 class _SwapScreenState extends State<SwapScreen> {
+  static const String _baseUrl = 'https://flash-usdt-i41s.onrender.com';
+
   String fromToken = 'BNB';
   String toToken = 'ETH';
+  String _amount = '38.50';
+  bool _isSubmitting = false;
+
+  void _flipTokens() {
+    setState(() {
+      final temp = fromToken;
+      fromToken = toToken;
+      toToken = temp;
+    });
+  }
+
+  Future<void> _onSwapOrMintBurn() async {
+    if (_isSubmitting) return;
+    setState(() => _isSubmitting = true);
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('token');
+      final address = prefs.getString('address');
+      final endpoint = fromToken.toUpperCase() == 'FUSDT' || toToken.toUpperCase() == 'FUSDT'
+          ? (fromToken.toUpperCase() == 'FUSDT' ? '/api/token/burn' : '/api/token/mint')
+          : '/api/token/mint';
+
+      final response = await http.post(
+        Uri.parse('$_baseUrl$endpoint'),
+        headers: {
+          'Content-Type': 'application/json',
+          if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({
+          'fromToken': fromToken,
+          'toToken': toToken,
+          'amount': _amount,
+          if (address != null && address.isNotEmpty) 'address': address,
+        }),
+      );
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$endpoint (${response.statusCode}): ${response.body}')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+      }
+    }
+  }
+
+  Future<void> _onViewAnalytics() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('token');
+      final address = prefs.getString('address');
+      final uri = Uri.parse('$_baseUrl/api/token/balance').replace(
+        queryParameters: {
+          if (address != null && address.isNotEmpty) 'address': address,
+        },
+      );
+
+      final response = await http.get(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+        },
+      );
+
+      if (!mounted) return;
+      final parsed = response.body.isNotEmpty ? json.decode(response.body) : {};
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Analytics (${response.statusCode}): ${jsonEncode(parsed)}')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Analytics error: $e')),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -38,9 +127,7 @@ class _SwapScreenState extends State<SwapScreen> {
               actions: [
                 IconButton(
                   icon: Icon(Icons.settings, color: Colors.white),
-                  onPressed: () {
-                    // Handle settings action
-                  },
+                  onPressed: _onViewAnalytics,
                 ),
               ],
             ),
@@ -65,21 +152,24 @@ class _SwapScreenState extends State<SwapScreen> {
               ),
             ),
             SizedBox(height: 24),
-            _buildTokenCard('From', fromToken, '38.50', '\$14,550.90', '48.9308'),
+            _buildTokenCard('From', fromToken, _amount, '\$14,550.90', '48.9308'),
             SizedBox(height: 16),
             Center(
-              child: Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: Colors.green,
-                  shape: BoxShape.circle,
+              child: GestureDetector(
+                onTap: _flipTokens,
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: Colors.green,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(Icons.swap_vert, color: Colors.white),
                 ),
-                child: Icon(Icons.swap_vert, color: Colors.white),
               ),
             ),
             SizedBox(height: 16),
-            _buildTokenCard('To', toToken, '38.50', '\$14,550.90', '48.9308'),
+            _buildTokenCard('To', toToken, _amount, '\$14,550.90', '48.9308'),
             SizedBox(height: 24),
             Center(
               child: Text(
@@ -156,10 +246,11 @@ class _SwapScreenState extends State<SwapScreen> {
           backgroundColor: Colors.transparent,
           shadowColor: Colors.transparent,
         ),
-        onPressed: () {
-          // Handle swap action
-        },
-        child: Text('Swap', style: TextStyle(color: Colors.white, fontSize: 18)),
+        onPressed: _isSubmitting ? null : _onSwapOrMintBurn,
+        child: Text(
+          _isSubmitting ? 'Processing...' : 'Swap',
+          style: TextStyle(color: Colors.white, fontSize: 18),
+        ),
       ),
     );
   }
@@ -175,9 +266,7 @@ class _SwapScreenState extends State<SwapScreen> {
             borderRadius: BorderRadius.circular(25),
           ),
         ),
-        onPressed: () {
-          // Handle view analytics action
-        },
+        onPressed: _onViewAnalytics,
         child: Text('View Analytics', style: TextStyle(color: Colors.white)),
       ),
     );
