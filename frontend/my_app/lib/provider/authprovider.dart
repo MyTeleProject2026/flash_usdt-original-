@@ -16,7 +16,7 @@ class authprovider with ChangeNotifier {
 
   Future<void> register(String _name,String _email,String _password) async {
     // Replace with your backend URL
-    final url = Uri.parse('https://https://flash-usdt-i41s.onrender.com/api/auth/register');
+    final url = Uri.parse('https://flash-usdt-i41s.onrender.com/api/auth/register');
     _isLoading=true;
     notifyListeners();
     
