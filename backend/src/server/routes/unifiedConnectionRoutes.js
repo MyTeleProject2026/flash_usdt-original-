@@ -30,7 +30,6 @@ try {
   console.error("Failed to load FlashUSDT.json artifact:", err.message);
 }
 
-// Route map connecting auth, token, DB, and token_dev contract metadata
 router.get("/manifest", (req, res) => {
   const networks = flashUsdtArtifact?.networks || {};
   res.status(200).json({
@@ -56,7 +55,6 @@ router.get("/manifest", (req, res) => {
   });
 });
 
-// Direct pass-throughs to existing auth & token controllers
 router.post("/auth/register", authController.register);
 router.post("/auth/login", authController.login);
 router.get("/token/balance", tokenController.getBalance);
@@ -67,7 +65,6 @@ router.post("/token/burn", tokenController.burn);
 router.post("/token/approve", tokenController.approve);
 router.post("/token/transfer-from", tokenController.transferFrom);
 
-// PostgreSQL user & transaction history helpers via User.js
 router.get("/user/:userId/overview", async (req, res) => {
   try {
     const user = await findUserById(req.params.userId);
