@@ -147,3 +147,36 @@ export const transferFrom = async (req, res) => {
     res.status(500).json({ message: error.message });
   }
 };
+
+// --- Additive helpers (no existing code above modified) ---
+const __flashUsdtDecimals = 6;
+const __toFlashUsdtBaseUnits = (amount) => {
+  const str = String(amount).trim();
+  if (!/^\d+(\.\d+)?$/.test(str)) return String(amount);
+  const [whole, frac = ''] = str.split('.');
+  return BigInt(whole + frac.padEnd(__flashUsdtDecimals, '0').slice(0, __flashUsdtDecimals)).toString();
+};
+
+export const mintWithTx = async (req, res) => {
+  try {
+    const { amount, address, privateKey } = req.body;
+    if (!amount || !address || !privateKey) return res.status(400).json({ message: 'bad request' });
+    if (!FlashUSDT) return res.status(503).json({ message: 'FlashUSDT contract is not initialized' });
+    const rawAmount = __toFlashUsdtBaseUnits(amount);
+    const txHash = await FlashUSDT.methods.mint(address, rawAmount).send({ from: address, privateKey });
+    res.status(200).json({ message: 'Tokens minted successfully', txHash });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+export const logPgTransfer = async ({ fromAddress, toAddress, amount, transactionType = 'send' }) => {
+  const user = await User.findOne({ address: fromAddress });
+  if (!user || typeof User.addTransaction !== 'function') return null;
+  return User.addTransaction({
+    userId: user.id ?? user._id,
+    transactionType,
+    address: toAddress,
+    amount,
+  });
+};
