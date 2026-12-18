@@ -1,3 +1,4 @@
+// backend/src/server/models/User.js
 import { pool } from "../config/dbconnection.js";
 
 const mapUserRow = (row) => {
@@ -43,12 +44,18 @@ export const createUser = async ({ name, email, password, address, privateKey })
   return mapUserRow(result.rows[0]);
 };
 
-export const addUserTransaction = async ({ userId, transactionType, address, amount }) => {
+export const addUserTransaction = async ({
+  userId,
+  transactionType,
+  address,
+  amount,
+  txHash = "",
+}) => {
   const result = await pool.query(
-    `INSERT INTO transactions (user_id, transaction_type, address, amount)
-     VALUES ($1, $2, $3, $4)
+    `INSERT INTO transactions (user_id, transaction_type, address, amount, tx_hash)
+     VALUES ($1, $2, $3, $4, $5)
      RETURNING *`,
-    [userId, transactionType, address, amount]
+    [userId, transactionType, address, amount, txHash]
   );
   return result.rows[0];
 };
