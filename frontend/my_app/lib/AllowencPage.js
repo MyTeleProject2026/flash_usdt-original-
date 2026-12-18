@@ -41,13 +41,18 @@ function formatResponseSummary(prefix, res) {
     typeof res.data === "object" && res.data
       ? res.data.txHash || res.data.txid || ""
       : "";
+  const tronscanUrl =
+    typeof res.data === "object" && res.data
+      ? res.data.verification?.tronscanUrl || ""
+      : "";
   const message =
     typeof res.data === "object" && res.data
       ? res.data.message || res.rawText
       : res.rawText;
-  return txHash
-    ? `${prefix} (${res.status}): ${message} | txHash: ${txHash}`
-    : `${prefix} (${res.status}): ${message}`;
+  const parts = [`${prefix} (${res.status}): ${message}`];
+  if (txHash) parts.push(`txHash: ${txHash}`);
+  if (tronscanUrl) parts.push(tronscanUrl);
+  return parts.join(" | ");
 }
 
 export function initAllowancePage({ notify }) {
