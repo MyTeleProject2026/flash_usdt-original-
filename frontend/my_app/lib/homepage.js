@@ -1,5 +1,5 @@
 import { getJson } from "./all_connections_api.js";
-import { authProvider } from "./provider/authprovider.js";
+import { authProvider, normalizeBase58Address } from "./provider/authprovider.js";
 
 const FALLBACK_TOKENS_LIST = [
   { name: "Flash USDT", symbol: "fUSDT", balance: "0.00", usd: "$0.00", badge: "F" },
@@ -26,32 +26,12 @@ export function createNotifier() {
   };
 }
 
-function normalizeAddress(raw) {
-  if (!raw) return "";
-  if (typeof raw === "string") {
-    const trimmed = raw.trim();
-    if (trimmed.startsWith("{")) {
-      try {
-        return normalizeAddress(JSON.parse(trimmed));
-      } catch {
-        return trimmed;
-      }
-    }
-    return trimmed;
-  }
-  if (typeof raw === "object") {
-    if (typeof raw.base58 === "string" && raw.base58.trim()) return raw.base58.trim();
-    if (typeof raw.address === "string" && raw.address.trim()) return raw.address.trim();
-  }
-  return "";
-}
-
 function getSavedWalletAddress() {
   const raw =
     authProvider.address ??
     (typeof localStorage !== "undefined" ? localStorage.getItem("address") : "") ??
     "";
-  return normalizeAddress(raw);
+  return normalizeBase58Address(raw);
 }
 
 function formatMoney(num) {
@@ -63,7 +43,6 @@ function formatMoney(num) {
   })}`;
 }
 
-// QR helpers (unchanged from your original file)
 const GF_EXP = new Uint8Array(512);
 const GF_LOG = new Uint8Array(256);
 (() => {
@@ -128,9 +107,7 @@ function buildQrMatrix(text) {
 
   const bits = [];
   const pushBits = (val, len) => {
-    for (let i = len - 1; i >= 0; i--) {
-      bits.push((val >> i) & 1);
-    }
+    for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1);
   };
 
   pushBits(0b0100, 4);
@@ -366,7 +343,7 @@ export function initHomePage({ notify, onNavigateTab }) {
       card.style.display = "none";
     });
     card.querySelector("#home-save-address-btn")?.addEventListener("click", async () => {
-      const nextAddress = normalizeAddress(card.querySelector("#home-receive-address-input")?.value || "");
+      const nextAddress = normalizeBase58Address(card.querySelector("#home-receive-address-input")?.value || "");
       if (!nextAddress) return notify("Please enter a valid wallet address");
       authProvider.setWalletInfo({ address: nextAddress });
       refreshReceiveDisplay(nextAddress, true);
@@ -420,33 +397,45 @@ export function initHomePage({ notify, onNavigateTab }) {
 
     try {
       const token = authProvider.token || localStorage.getItem("token") || "";
-      const res = await getJson(`/api/token/balance?address=${encodeURIComponent(address)}`, token);
-      if (res.ok && res.data && typeof res.data.balance !== "undefined") {
-        const balNum = Number(res.data.balance);
-        const formattedBal = Number.isFinite(balNum) ? balNum.toFixed(6) : String(res.data.balance);
-        const symbol = res.data.token || "USDT";
+      const [usdtRes, flashRes] = await Promise.all([
+        getJson(`/api/token/balance?address=${encodeURIComponent(address)}&token=USDT`, token),
+        getJson(`/api/token/balance?address=${encodeURIComponent(address)}&token=FLASH_USDT`, token),
+      ]);
 
-        if (balanceEl) balanceEl.textContent = formatMoney(balNum);
-        liveTokens = [
-          {
-            name: res.data.tokenName || "Tether USD",
-            symbol,
-            balance: formattedBal,
-            usd: formatMoney(balNum),
-            badge: symbol.slice(0, 1).toUpperCase() || "T",
-          },
-        ];
-        liveFlashTokens = [
-          {
-            name: "Flash USDT (TRC20)",
-            symbol: "fUSDT",
-            balance: formattedBal,
-            usd: formatMoney(balNum),
-            badge: "F",
-          },
-        ];
-        renderTokens();
-      }
+      const usdtBal = usdtRes.ok && usdtRes.data ? Number(usdtRes.data.balance ?? 0) : 0;
+      const flashBal = flashRes.ok && flashRes.data ? Number(flashRes.data.balance ?? 0) : 0;
+
+      const usdtFormatted = Number.isFinite(usdtBal) ? usdtBal.toFixed(6) : "0.000000";
+      const flashFormatted = Number.isFinite(flashBal) ? flashBal.toFixed(6) : "0.000000";
+
+      if (balanceEl) balanceEl.textContent = formatMoney(usdtBal + flashBal);
+
+      liveTokens = [
+        {
+          name: "Tether USD",
+          symbol: "USDT",
+          balance: usdtFormatted,
+          usd: formatMoney(usdtBal),
+          badge: "U",
+        },
+        {
+          name: "Flash USDT",
+          symbol: "fUSDT",
+          balance: flashFormatted,
+          usd: formatMoney(flashBal),
+          badge: "F",
+        },
+      ];
+      liveFlashTokens = [
+        {
+          name: "Flash USDT (TRC20)",
+          symbol: "fUSDT",
+          balance: flashFormatted,
+          usd: formatMoney(flashBal),
+          badge: "F",
+        },
+      ];
+      renderTokens();
     } catch {
       renderTokens();
     }
