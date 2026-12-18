@@ -7,17 +7,17 @@ const tronWeb = new TronWeb({
   privateKey: process.env.TRON_PRIVATE_KEY
 });
 
-export const getBalance = async (req, res) => {
+export const getAllowance = async (req, res) => {
   try {
-    const { address } = req.body;
-    // const balance = await FlashUSDT.methods.balanceOf(address).call();
-    if(!address) return res.status(400).json({message:"address is undefined"});
-    const balance = 2500; // remove
-    res.status(200).json({ balance });
+    const { owner, spender } = req.query;
+    const rawAllowance = await FlashUSDT.methods.allowance(owner, spender).call();
+    const allowance = rawAllowance?.toString?.() ?? String(rawAllowance);
+    res.status(200).json({ allowance });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 };
+
 
 export const transfer = async (req, res) => {
   try {
