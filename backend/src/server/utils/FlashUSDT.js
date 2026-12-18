@@ -23,7 +23,7 @@ function loadArtifact() {
 }
 
 const artifact = loadArtifact();
-const resolvedAddress =
+const resolvedAddress =THPvaUhoh2Qn2y9THCZML3H815hhFhn5YC
   contractAddress ||
   Object.values(artifact?.networks || {}).find((n) => n?.address)?.address ||
   '';
