@@ -175,13 +175,11 @@ jobs:
             added.push(rel);
           };
 
-          // 1. Read-only archive snapshot inside Frontend/my_app
           writeIfMissing("src/archive/originalSnapshot.json", JSON.stringify({
             ...snapshot,
             defaultWallet,
           }, null, 2));
 
-          // 2. PWA manifest & app-shell-only service worker
           writeIfMissing("public/manifest.webmanifest", JSON.stringify({
             name: `${snapshot.contractName} Archive PWA`,
             short_name: snapshot.contractName,
@@ -192,287 +190,180 @@ jobs:
             icons: [],
           }, null, 2));
 
-          writeIfMissing("public/sw.js", `const CACHE = "flash-usdt-archive-shell-v1";
-const SHELL = ["/", "/index.html", "/manifest.webmanifest"];
+          writeIfMissing("public/sw.js", [
+            'const CACHE = "flash-usdt-archive-shell-v1";',
+            'const SHELL = ["/", "/index.html", "/manifest.webmanifest"];',
+            'self.addEventListener("install", (event) => {',
+            '  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => {}));',
+            '  self.skipWaiting();',
+            '});',
+            'self.addEventListener("activate", (event) => {',
+            '  event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))));',
+            '  self.clients.claim();',
+            '});',
+            'self.addEventListener("fetch", (event) => {',
+            '  if (event.request.method !== "GET") return;',
+            '  const url = new URL(event.request.url);',
+            '  if (url.origin !== self.location.origin) return;',
+            '  event.respondWith(caches.match(event.request).then((hit) => hit || fetch(event.request)));',
+            '});',
+          ].join("\n"));
 
-self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => {}));
-  self.skipWaiting();
-});
+          writeIfMissing("src/hooks/useBackendPolicy.js", [
+            'import snapshot from "../archive/originalSnapshot.json";',
+            '',
+            'export function useBackendPolicy() {',
+            '  const hasToken = typeof localStorage !== "undefined" && Boolean(localStorage.getItem("token"));',
+            '  const capabilities = snapshot.capabilities || {};',
+            '  const getPolicy = (endpoint, requiresAuth = false) => {',
+            '    const entry = capabilities[endpoint];',
+            '    const reachable = entry ? entry.reachable !== false && entry.status !== 404 : true;',
+            '    const authOk = requiresAuth ? hasToken : true;',
+            '    return { allowed: reachable && authOk, reachable, hasToken, status: entry?.status ?? 0, allow: entry?.allow || "", error: entry?.error || "" };',
+            '  };',
+            '  return { snapshot, capabilities, getPolicy };',
+            '}',
+          ].join("\n"));
 
-self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
-  );
-  self.clients.claim();
-});
+          writeIfMissing("src/styles/archive-pwa.css", [
+            ':root { --bg:#0b0818; --panel:#15102d; --panel-2:#211947; --border:rgba(255,255,255,0.12); --text:#f5f3ff; --muted:#b7aed8; --accent:#7c3aed; }',
+            '* { box-sizing:border-box; }',
+            'body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); }',
+            '.archive-shell { display:grid; grid-template-columns:250px minmax(0,1fr); min-height:100dvh; }',
+            '.archive-sidebar { background:var(--panel); border-right:1px solid var(--border); padding:16px; display:flex; flex-direction:column; gap:6px; }',
+            '.archive-main { display:flex; flex-direction:column; min-width:0; }',
+            '.archive-topbar { position:sticky; top:0; z-index:20; display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 16px; background:rgba(11,8,24,0.92); backdrop-filter:blur(8px); border-bottom:1px solid var(--border); }',
+            '.archive-tabs { display:flex; gap:6px; overflow-x:auto; padding:8px 16px; border-bottom:1px solid var(--border); }',
+            '.archive-grid { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:16px; padding:16px; padding-bottom:84px; align-items:start; }',
+            '.archive-card { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:16px; display:grid; gap:10px; }',
+            '.archive-row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }',
+            '.archive-nav-btn { text-align:left; padding:9px 12px; border-radius:10px; border:1px solid transparent; background:transparent; color:var(--text); cursor:pointer; white-space:nowrap; }',
+            '.archive-nav-btn.active { background:var(--panel-2); border-color:var(--accent); }',
+            '.archive-mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; word-break:break-all; }',
+            '.archive-bottom-nav { display:none; }',
+            'input, button { padding:9px 12px; border-radius:10px; border:1px solid var(--border); background:var(--panel-2); color:var(--text); }',
+            'button:disabled { opacity:0.45; cursor:not-allowed; }',
+            '@media (max-width:1180px) { .archive-grid { grid-template-columns:1fr; } }',
+            '@media (max-width:860px) {',
+            '  .archive-shell { grid-template-columns:1fr; }',
+            '  .archive-sidebar { position:fixed; inset:0 auto 0 0; width:256px; z-index:40; transform:translateX(-100%); transition:transform 0.2s ease; }',
+            '  .archive-sidebar.open { transform:translateX(0); }',
+            '  .archive-bottom-nav { display:grid; grid-template-columns:repeat(4,1fr); position:fixed; inset:auto 0 0 0; z-index:30; background:var(--panel); border-top:1px solid var(--border); padding:6px; gap:4px; }',
+            '}',
+          ].join("\n"));
 
-self.addEventListener("fetch", (event) => {
-  if (event.request.method !== "GET") return;
-  const url = new URL(event.request.url);
-  if (url.origin !== self.location.origin) return;
-  event.respondWith(caches.match(event.request).then((hit) => hit || fetch(event.request)));
-});
-`);
+          writeIfMissing("src/components/archive/SidebarNav.jsx", [
+            'const NAV = [',
+            '  { id: "overview", label: "Archive Overview" },',
+            '  { id: "balances", label: "Live Balance Probe" },',
+            '  { id: "actions", label: "Backend Actions" },',
+            '  { id: "policy", label: "Policy & ABI" },',
+            '  { id: "session", label: "Auth Token" },',
+            '];',
+            'export default function SidebarNav({ active, onSelect, open, onClose }) {',
+            '  return (',
+            '    <aside className={`archive-sidebar ${open ? "open" : ""}`}>',
+            '      <div className="archive-row" style={{ justifyContent: "space-between" }}>',
+            '        <strong>FlashUSDT PWA</strong>',
+            '        <button type="button" onClick={onClose}>✕</button>',
+            '      </div>',
+            '      {NAV.map((item) => (',
+            '        <button key={item.id} type="button" className={`archive-nav-btn ${active === item.id ? "active" : ""}`} onClick={() => { onSelect(item.id); onClose(); }}>{item.label}</button>',
+            '      ))}',
+            '    </aside>',
+            '  );',
+            '}',
+          ].join("\n"));
 
-          // 3. Backend capability policy hook
-          writeIfMissing("src/hooks/useBackendPolicy.js", `import snapshot from "../archive/originalSnapshot.json";
+          writeIfMissing("src/components/archive/ActionGate.jsx", [
+            'import { useBackendPolicy } from "../../hooks/useBackendPolicy";',
+            'export default function ActionGate({ endpoint, requiresAuth = false, label = "Action", children }) {',
+            '  const { getPolicy } = useBackendPolicy();',
+            '  const policy = getPolicy(endpoint, requiresAuth);',
+            '  if (!policy.allowed) {',
+            '    return (',
+            '      <div className="archive-card" style={{ borderStyle: "dashed" }}>',
+            '        <strong>{label} gated by backend policy</strong>',
+            '        <small className="archive-mono">{endpoint} · reachable={String(policy.reachable)} · status={policy.status} · auth={String(policy.hasToken)}</small>',
+            '      </div>',
+            '    );',
+            '  }',
+            '  return children;',
+            '}',
+          ].join("\n"));
 
-export function useBackendPolicy() {
-  const hasToken = typeof localStorage !== "undefined" && Boolean(localStorage.getItem("token"));
-  const capabilities = snapshot.capabilities || {};
-
-  const getPolicy = (endpoint, requiresAuth = false) => {
-    const entry = capabilities[endpoint];
-    const reachable = entry ? entry.reachable !== false && entry.status !== 404 : true;
-    const authOk = requiresAuth ? hasToken : true;
-    return {
-      allowed: reachable && authOk,
-      reachable,
-      hasToken,
-      status: entry?.status ?? 0,
-      allow: entry?.allow || "",
-      error: entry?.error || "",
-    };
-  };
-
-  return {
-    snapshot,
-    capabilities,
-    getPolicy,
-  };
-}
-`);
-
-          // 4. Desktop + mobile PWA shell styles
-          writeIfMissing("src/styles/archive-pwa.css", `:root {
-  --bg: #0b0818;
-  --panel: #15102d;
-  --panel-2: #211947;
-  --border: rgba(255, 255, 255, 0.12);
-  --text: #f5f3ff;
-  --muted: #b7aed8;
-  --accent: #7c3aed;
-  --ok: #34d399;
-  --err: #fb7185;
-}
-* { box-sizing: border-box; }
-body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
-.archive-shell { display: grid; grid-template-columns: 250px minmax(0, 1fr); min-height: 100dvh; }
-.archive-sidebar { background: var(--panel); border-right: 1px solid var(--border); padding: 16px; display: flex; flex-direction: column; gap: 6px; }
-.archive-main { display: flex; flex-direction: column; min-width: 0; }
-.archive-topbar { position: sticky; top: 0; z-index: 20; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; background: rgba(11, 8, 24, 0.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); }
-.archive-tabs { display: flex; gap: 6px; overflow-x: auto; padding: 8px 16px; border-bottom: 1px solid var(--border); }
-.archive-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; padding: 16px; padding-bottom: 84px; align-items: start; }
-.archive-card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 16px; display: grid; gap: 10px; }
-.archive-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.archive-nav-btn { text-align: left; padding: 9px 12px; border-radius: 10px; border: 1px solid transparent; background: transparent; color: var(--text); cursor: pointer; white-space: nowrap; }
-.archive-nav-btn.active { background: var(--panel-2); border-color: var(--accent); }
-.archive-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
-.archive-bottom-nav { display: none; }
-input, button { padding: 9px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); }
-button:disabled { opacity: 0.45; cursor: not-allowed; }
-@media (max-width: 1180px) { .archive-grid { grid-template-columns: 1fr; } }
-@media (max-width: 860px) {
-  .archive-shell { grid-template-columns: 1fr; }
-  .archive-sidebar { position: fixed; inset: 0 auto 0 0; width: 256px; z-index: 40; transform: translateX(-100%); transition: transform 0.2s ease; }
-  .archive-sidebar.open { transform: translateX(0); }
-  .archive-bottom-nav { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; inset: auto 0 0 0; z-index: 30; background: var(--panel); border-top: 1px solid var(--border); padding: 6px; gap: 4px; }
-}
-`);
-
-          // 5. Navigation & capability gate components
-          writeIfMissing("src/components/archive/SidebarNav.jsx", `const NAV = [
-  { id: "overview", label: "Archive Overview" },
-  { id: "balances", label: "Live Balance Probe" },
-  { id: "actions", label: "Backend Actions" },
-  { id: "policy", label: "Policy & ABI" },
-  { id: "session", label: "Auth Token" },
-];
-
-export default function SidebarNav({ active, onSelect, open, onClose }) {
-  return (
-    <aside className={\`archive-sidebar \${open ? "open" : ""}\`}>
-      <div className="archive-row" style={{ justifyContent: "space-between" }}>
-        <strong>FlashUSDT PWA</strong>
-        <button type="button" onClick={onClose}>✕</button>
-      </div>
-      {NAV.map((item) => (
-        <button
-          key={item.id}
-          type="button"
-          className={\`archive-nav-btn \${active === item.id ? "active" : ""}\`}
-          onClick={() => { onSelect(item.id); onClose(); }}
-        >
-          {item.label}
-        </button>
-      ))}
-    </aside>
-  );
-}
-`);
-
-          writeIfMissing("src/components/archive/ActionGate.jsx", `import { useBackendPolicy } from "../../hooks/useBackendPolicy";
-
-export default function ActionGate({ endpoint, requiresAuth = false, label = "Action", children }) {
-  const { getPolicy } = useBackendPolicy();
-  const policy = getPolicy(endpoint, requiresAuth);
-
-  if (!policy.allowed) {
-    return (
-      <div className="archive-card" style={{ borderStyle: "dashed" }}>
-        <strong>{label} gated by backend policy</strong>
-        <small className="archive-mono">
-          {endpoint} · reachable={String(policy.reachable)} · status={policy.status} · auth={String(policy.hasToken)}
-        </small>
-      </div>
-    );
-  }
-
-  return children;
-}
-`);
-
-          // 6. Archive PWA shell component (opt-in without overwriting existing App.jsx)
-          writeIfMissing("src/pages/archive/ArchivePwaShell.jsx", `import { useEffect, useState } from "react";
-import "../../styles/archive-pwa.css";
-import SidebarNav from "../../components/archive/SidebarNav";
-import ActionGate from "../../components/archive/ActionGate";
-import { useBackendPolicy } from "../../hooks/useBackendPolicy";
-
-const TABS = [
-  { id: "overview", label: "Overview" },
-  { id: "balances", label: "Balances" },
-  { id: "actions", label: "Actions" },
-  { id: "policy", label: "Policy & ABI" },
-  { id: "session", label: "Auth Token" },
-];
-
-export default function ArchivePwaShell() {
-  const { snapshot, capabilities } = useBackendPolicy();
-  const [tab, setTab] = useState("overview");
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [address, setAddress] = useState(snapshot.defaultWallet || "THPvaUhoh2Qn2y9THCZML3H815hhFhn5YC");
-  const [probeOutput, setProbeOutput] = useState(null);
-  const [statusLine, setStatusLine] = useState("Ready");
-  const [installPrompt, setInstallPrompt] = useState(null);
-
-  useEffect(() => {
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
-    }
-    const onPrompt = (e) => { e.preventDefault(); setInstallPrompt(e); };
-    window.addEventListener("beforeinstallprompt", onPrompt);
-    return () => window.removeEventListener("beforeinstallprompt", onPrompt);
-  }, []);
-
-  const queryBalance = async () => {
-    setStatusLine("Querying backend...");
-    try {
-      const token = localStorage.getItem("token") || "";
-      const url = \`\${snapshot.backendUrl}/api/token/balance?address=\${encodeURIComponent(address.trim())}\`;
-      const res = await fetch(url, { headers: token ? { Authorization: \`Bearer \${token}\` } : {} });
-      const data = await res.json().catch(() => ({}));
-      setProbeOutput({ status: res.status, data });
-      setStatusLine(\`HTTP \${res.status}\`);
-    } catch (err) {
-      setProbeOutput({ error: err.message });
-      setStatusLine(err.message);
-    }
-  };
-
-  return (
-    <div className="archive-shell">
-      <SidebarNav active={tab} onSelect={setTab} open={drawerOpen} onClose={() => setDrawerOpen(false)} />
-      <div className="archive-main">
-        <header className="archive-topbar">
-          <div className="archive-row">
-            <button type="button" onClick={() => setDrawerOpen((v) => !v)}>☰</button>
-            <strong>{snapshot.contractName} Archive PWA</strong>
-          </div>
-          {installPrompt && (
-            <button type="button" onClick={async () => { installPrompt.prompt(); setInstallPrompt(null); }}>
-              Install PWA
-            </button>
-          )}
-        </header>
-
-        <div className="archive-tabs">
-          {TABS.map((t) => (
-            <button key={t.id} type="button" className={\`archive-nav-btn \${tab === t.id ? "active" : ""}\`} onClick={() => setTab(t.id)}>
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="archive-grid">
-          <main style={{ display: "grid", gap: 14 }}>
-            <div className="archive-card archive-row">
-              <input value={address} onChange={(e) => setAddress(e.target.value)} style={{ flex: 1, minWidth: 220 }} />
-              <button type="button" onClick={queryBalance}>Read Balance</button>
-              <span className="archive-mono">{statusLine}</span>
-            </div>
-
-            {tab === "overview" && (
-              <section className="archive-card">
-                <h2>Archived Repository Snapshot</h2>
-                <div>Commit: <span className="archive-mono">{snapshot.commitSha || "n/a"}</span></div>
-                <div>Backend: <span className="archive-mono">{snapshot.backendUrl}</span></div>
-                <div>Contract: <span className="archive-mono">{snapshot.contractAddress || "Not in artifact"}</span></div>
-                <div>Backend files: {snapshot.backendFileCount} · token_dev files: {snapshot.tokenDevFileCount}</div>
-              </section>
-            )}
-
-            {tab === "balances" && (
-              <section className="archive-card">
-                <h2>Live Balance Read</h2>
-                <ActionGate endpoint="/api/token/balance" label="Balance Read">
-                  <pre className="archive-mono" style={{ overflowX: "auto" }}>{JSON.stringify(probeOutput, null, 2)}</pre>
-                </ActionGate>
-              </section>
-            )}
-
-            {tab === "actions" && (
-              <section className="archive-card">
-                <h2>Backend-Permitted Endpoints</h2>
-                <pre className="archive-mono" style={{ overflowX: "auto" }}>{JSON.stringify(capabilities, null, 2)}</pre>
-              </section>
-            )}
-
-            {tab === "policy" && (
-              <section className="archive-card">
-                <h2>Discovered Routes & ABI Functions</h2>
-                <pre className="archive-mono" style={{ overflowX: "auto" }}>{JSON.stringify({ routes: snapshot.discoveredRoutes, abiFunctions: snapshot.abiFunctions }, null, 2)}</pre>
-              </section>
-            )}
-
-            {tab === "session" && (
-              <section className="archive-card">
-                <h2>Local Bearer Token (Optional)</h2>
-                <input placeholder="Paste token only if backend requires auth" onChange={(e) => localStorage.setItem("token", e.target.value.trim())} />
-              </section>
-            )}
-          </main>
-
-          <aside style={{ display: "grid", gap: 14 }}>
-            <section className="archive-card">
-              <h3>Last Response</h3>
-              <pre className="archive-mono" style={{ overflowX: "auto" }}>{JSON.stringify(probeOutput, null, 2)}</pre>
-            </section>
-          </aside>
-        </div>
-
-        <nav className="archive-bottom-nav">
-          <button type="button" onClick={() => setTab("overview")}>Home</button>
-          <button type="button" onClick={() => setTab("balances")}>Balances</button>
-          <button type="button" onClick={() => setTab("actions")}>Actions</button>
-          <button type="button" onClick={() => setTab("policy")}>Policy</button>
-        </nav>
-      </div>
-    </div>
-  );
-}
-`);
+          writeIfMissing("src/pages/archive/ArchivePwaShell.jsx", [
+            'import { useEffect, useState } from "react";',
+            'import "../../styles/archive-pwa.css";',
+            'import SidebarNav from "../../components/archive/SidebarNav";',
+            'import ActionGate from "../../components/archive/ActionGate";',
+            'import { useBackendPolicy } from "../../hooks/useBackendPolicy";',
+            'const TABS = [',
+            '  { id: "overview", label: "Overview" },',
+            '  { id: "balances", label: "Balances" },',
+            '  { id: "actions", label: "Actions" },',
+            '  { id: "policy", label: "Policy & ABI" },',
+            '  { id: "session", label: "Auth Token" },',
+            '];',
+            'export default function ArchivePwaShell() {',
+            '  const { snapshot, capabilities } = useBackendPolicy();',
+            '  const [tab, setTab] = useState("overview");',
+            '  const [drawerOpen, setDrawerOpen] = useState(false);',
+            '  const [address, setAddress] = useState(snapshot.defaultWallet || "THPvaUhoh2Qn2y9THCZML3H815hhFhn5YC");',
+            '  const [probeOutput, setProbeOutput] = useState(null);',
+            '  const [statusLine, setStatusLine] = useState("Ready");',
+            '  const [installPrompt, setInstallPrompt] = useState(null);',
+            '  useEffect(() => {',
+            '    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});',
+            '    const onPrompt = (e) => { e.preventDefault(); setInstallPrompt(e); };',
+            '    window.addEventListener("beforeinstallprompt", onPrompt);',
+            '    return () => window.removeEventListener("beforeinstallprompt", onPrompt);',
+            '  }, []);',
+            '  const queryBalance = async () => {',
+            '    setStatusLine("Querying backend...");',
+            '    try {',
+            '      const token = localStorage.getItem("token") || "";',
+            '      const url = `${snapshot.backendUrl}/api/token/balance?address=${encodeURIComponent(address.trim())}`;',
+            '      const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });',
+            '      const data = await res.json().catch(() => ({}));',
+            '      setProbeOutput({ status: res.status, data });',
+            '      setStatusLine(`HTTP ${res.status}`);',
+            '    } catch (err) {',
+            '      setProbeOutput({ error: err.message });',
+            '      setStatusLine(err.message);',
+            '    }',
+            '  };',
+            '  return (',
+            '    <div className="archive-shell">',
+            '      <SidebarNav active={tab} onSelect={setTab} open={drawerOpen} onClose={() => setDrawerOpen(false)} />',
+            '      <div className="archive-main">',
+            '        <header className="archive-topbar">',
+            '          <div className="archive-row"><button type="button" onClick={() => setDrawerOpen((v) => !v)}>☰</button><strong>{snapshot.contractName} Archive PWA</strong></div>',
+            '          {installPrompt && <button type="button" onClick={async () => { installPrompt.prompt(); setInstallPrompt(null); }}>Install PWA</button>}',
+            '        </header>',
+            '        <div className="archive-tabs">{TABS.map((t) => <button key={t.id} type="button" className={`archive-nav-btn ${tab === t.id ? "active" : ""}`} onClick={() => setTab(t.id)}>{t.label}</button>)}</div>',
+            '        <div className="archive-grid">',
+            '          <main style={{ display: "grid", gap: 14 }}>',
+            '            <div className="archive-card archive-row"><input value={address} onChange={(e) => setAddress(e.target.value)} style={{ flex: 1, minWidth: 220 }} /><button type="button" onClick={queryBalance}>Read Balance</button><span className="archive-mono">{statusLine}</span></div>',
+            '            {tab === "overview" && <section className="archive-card"><h2>Archived Repository Snapshot</h2><div>Commit: <span className="archive-mono">{snapshot.commitSha || "n/a"}</span></div><div>Backend: <span className="archive-mono">{snapshot.backendUrl}</span></div><div>Contract: <span className="archive-mono">{snapshot.contractAddress || "Not in artifact"}</span></div><div>Backend files: {snapshot.backendFileCount} · token_dev files: {snapshot.tokenDevFileCount}</div></section>}',
+            '            {tab === "balances" && <section className="archive-card"><h2>Live Balance Read</h2><ActionGate endpoint="/api/token/balance" label="Balance Read"><pre className="archive-mono" style={{ overflowX: "auto" }}>{JSON.stringify(probeOutput, null, 2)}</pre></ActionGate></section>}',
+            '            {tab === "actions" && <section className="archive-card"><h2>Backend-Permitted Endpoints</h2><pre className="archive-mono" style={{ overflowX: "auto" }}>{JSON.stringify(capabilities, null, 2)}</pre></section>}',
+            '            {tab === "policy" && <section className="archive-card"><h2>Discovered Routes & ABI Functions</h2><pre className="archive-mono" style={{ overflowX: "auto" }}>{JSON.stringify({ routes: snapshot.discoveredRoutes, abiFunctions: snapshot.abiFunctions }, null, 2)}</pre></section>}',
+            '            {tab === "session" && <section className="archive-card"><h2>Local Bearer Token (Optional)</h2><input placeholder="Paste token only if backend requires auth" onChange={(e) => localStorage.setItem("token", e.target.value.trim())} /></section>}',
+            '          </main>',
+            '          <aside style={{ display: "grid", gap: 14 }}><section className="archive-card"><h3>Last Response</h3><pre className="archive-mono" style={{ overflowX: "auto" }}>{JSON.stringify(probeOutput, null, 2)}</pre></section></aside>',
+            '        </div>',
+            '        <nav className="archive-bottom-nav">',
+            '          <button type="button" onClick={() => setTab("overview")}>Home</button>',
+            '          <button type="button" onClick={() => setTab("balances")}>Balances</button>',
+            '          <button type="button" onClick={() => setTab("actions")}>Actions</button>',
+            '          <button type="button" onClick={() => setTab("policy")}>Policy</button>',
+            '        </nav>',
+            '      </div>',
+            '    </div>',
+            '  );',
+            '}',
+          ].join("\n"));
 
           console.log("Added files:", added);
           console.log("Preserved existing files:", skipped);
