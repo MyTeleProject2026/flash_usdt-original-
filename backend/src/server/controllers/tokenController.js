@@ -78,7 +78,7 @@ export const getAllowance = async (req, res) => {
   try {
     const { owner, spender } = req.query;
     const allowance = await FlashUSDT.methods.allowance(owner, spender).call();
-    const allowance = 1000;
+    const allowance = rawAllowance?.toString?.() ?? String(rawAllowance);
     res.status(200).json({ allowance });
   } catch (error) {
     res.status(500).json({ message: error.message });
