@@ -1,4 +1,4 @@
-name: Frontend Auto-Analyze & PWA Generator
+name: Frontend Auto-Analyze & UI Generator
 
 on:
   workflow_dispatch:
@@ -8,27 +8,27 @@ on:
         required: true
         default: "https://flash-usdt-i41s.onrender.com"
       target_dir:
-        description: "Frontend directory to analyze and upgrade"
+        description: "Frontend directory to extend"
         required: true
         default: "Frontend/my_app"
       wallet_address:
-        description: "Default TRON Mainnet address for read-only display"
+        description: "Default TRON address"
         required: true
         default: "THPvaUhoh2Qn2y9THCZML3H815hhFhn5YC"
-      mode:
-        description: "additive (only missing files) or upgrade (refresh generated shell/snapshot)"
+      overwrite_ui:
+        description: "true to replace generated UI screens/tabs/forms; false to keep existing"
         required: false
-        default: "additive"
+        default: "true"
 
 permissions:
   contents: write
 
 concurrency:
-  group: frontend-auto-pwa-${{ github.ref }}
+  group: frontend-ui-gen-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  analyze-and-generate-frontend:
+  generate-ui:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -39,12 +39,12 @@ jobs:
         with:
           node-version: "24"
 
-      - name: Read-only analysis & frontend PWA generation
+      - name: Analyze backend/ABI (read-only) & generate UI screens
         env:
           BACKEND_URL: ${{ inputs.backend_url }}
           TARGET_DIR: ${{ inputs.target_dir }}
           DEFAULT_WALLET: ${{ inputs.wallet_address }}
-          MODE: ${{ inputs.mode }}
+          OVERWRITE_UI: ${{ inputs.overwrite_ui }}
         run: |
           node - <<'EOF'
           const fs = require("fs");
@@ -52,29 +52,26 @@ jobs:
 
           const baseUrl = String(process.env.BACKEND_URL || "").replace(/\/+$/, "");
           const targetDir = process.env.TARGET_DIR;
-          const overwrite = process.env.MODE === "upgrade";
+          const forceUi = String(process.env.OVERWRITE_UI).toLowerCase() === "true";
 
-          const walk = (dir) => {
-            if (!fs.existsSync(dir)) return [];
-            return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-              const p = path.join(dir, e.name);
-              if (e.name === "node_modules" || e.name === "dist" || e.name === ".git") return [];
-              return e.isDirectory() ? walk(p) : [p];
-            });
-          };
+          const walk = (d) => !fs.existsSync(d) ? [] : fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => {
+            if (["node_modules", "dist", ".git"].includes(e.name)) return [];
+            const p = path.join(d, e.name);
+            return e.isDirectory() ? walk(p) : [p];
+          });
 
-          // 1. Read-only inventory (backend/ and token_dev/ are NEVER modified)
           const backendFiles = walk("backend/src");
           const tokenDevFiles = walk("token_dev");
-          const frontendFiles = walk(targetDir);
+          const routes = new Set([
+            "/api/health", "/api/token/balance", "/api/token/allowance",
+            "/api/token/approve", "/api/token/transfer", "/api/token/transferFrom",
+            "/api/token/mint", "/api/token/burn", "/api/auth/login"
+          ]);
 
-          const routes = new Set(["/api/health", "/api/token/balance", "/api/token/allowance", "/api/token/approve", "/api/token/transfer", "/api/auth/login"]);
-          const handlers = new Set();
           for (const f of backendFiles) {
             if (!/\.(js|ts|mjs|cjs)$/i.test(f)) continue;
             const txt = fs.readFileSync(f, "utf8");
             for (const m of txt.matchAll(/['"`](\/api\/[a-zA-Z0-9_/:.-]+)['"`]/g)) routes.add(m[1]);
-            for (const m of txt.matchAll(/(?:export\s+(?:async\s+)?function|const)\s+([a-zA-Z0-9_]+(?:Balance|Transfer|Approve|Allowance|Auth|Login|Mint|Burn|Health))/g)) handlers.add(m[1]);
           }
 
           let contractName = "FlashUSDT", contractAddress = null, abiFunctions = [];
@@ -89,16 +86,11 @@ jobs:
             } catch (_) {}
           }
 
-          // 2. Detect what already exists in Frontend/my_app so we only synthesize missing pieces
-          const existingRel = new Set(frontendFiles.map((f) => path.relative(targetDir, f).replace(/\\/g, "/")));
-          const hasAuthProvider = frontendFiles.some((f) => /AuthProvider/i.test(fs.readFileSync(f, "utf8")));
-          const hasBalanceHook = frontendFiles.some((f) => /balance/i.test(path.basename(f)));
-
-          const writeFile = (rel, content, force = false) => {
+          const writeFile = (rel, body, force = false) => {
             const full = path.join(targetDir, rel);
-            if (fs.existsSync(full) && !overwrite && !force) return false;
+            if (fs.existsSync(full) && !force) return false;
             fs.mkdirSync(path.dirname(full), { recursive: true });
-            fs.writeFileSync(full, content);
+            fs.writeFileSync(full, body);
             return true;
           };
 
@@ -115,7 +107,6 @@ jobs:
               } finally { clearTimeout(t); }
             }
 
-            // 3. Always refresh the archive analysis manifest (frontend-only)
             const manifest = {
               generatedAt: new Date().toISOString(),
               backendUrl: baseUrl,
@@ -123,32 +114,102 @@ jobs:
               contractName,
               contractAddress,
               decimals: 6,
-              counts: { backend: backendFiles.length, tokenDev: tokenDevFiles.length, frontend: frontendFiles.length },
-              detectedFrontend: { hasAuthProvider, hasBalanceHook, existingCount: existingRel.size },
+              counts: { backend: backendFiles.length, tokenDev: tokenDevFiles.length },
               routes: Array.from(routes).sort(),
-              handlers: Array.from(handlers).sort(),
               abiFunctions,
-              capabilities,
+              capabilities
             };
             writeFile("src/archive/analysisManifest.json", JSON.stringify(manifest, null, 2), true);
 
-            // 4. Synthesize missing PWA capability & auto-bridge modules from the analysis
-            const specs = [
-              ["public/manifest.webmanifest", JSON.stringify({ name: `${contractName} PWA`, short_name: contractName, start_url: "/", display: "standalone", background_color: "#0b0818", theme_color: "#4c1d95", icons: [] }, null, 2)],
-              ["public/sw.js", `const C="pwa-shell-v1";self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(["/","/index.html","/manifest.webmanifest"])).catch(()=>{}));self.skipWaiting();});self.addEventListener("fetch",e=>{if(e.request.method!=="GET")return;const u=new URL(e.request.url);if(u.origin!==location.origin)return;e.respondWith(caches.match(e.request).then(h=>h||fetch(e.request)));});\n`],
-              ["src/hooks/useAutoCapabilities.js", `import manifest from "../archive/analysisManifest.json";\nexport function useAutoCapabilities(){\n  const hasToken=typeof localStorage!=="undefined"&&Boolean(localStorage.getItem("token"));\n  const canCall=(ep,auth=false)=>{const c=manifest.capabilities?.[ep];return{allowed:(c?c.reachable&&c.status!==404:true)&&(!auth||hasToken),hasToken,status:c?.status??0,allow:c?.allow||""};\n  };\n  return{manifest,canCall};\n}\n`],
-              ["src/components/archive/CapabilityPanel.jsx", `import { useAutoCapabilities } from "../../hooks/useAutoCapabilities";\nexport default function CapabilityPanel(){\n  const{manifest,canCall}=useAutoCapabilities();\n  return(<section style={{padding:16,border:"1px solid #333",borderRadius:12}}><h3>Auto-Detected Backend Capabilities</h3><p>Contract: {manifest.contractName} · Routes: {manifest.routes.length} · Handlers: {manifest.handlers.length}</p><ul>{manifest.routes.map(r=>{const p=canCall(r);return(<li key={r}><code>{r}</code> — status {p.status} {p.allowed?"(ready)":"(gated)"}</li>);})}</ul></section>);\n}\n`],
-            ];
+            const apiClient = [
+              `import m from "../archive/analysisManifest.json";`,
+              `export const BASE_URL = (import.meta.env?.VITE_API_URL || m.backendUrl || "").replace(/\\/+$/, "");`,
+              `export const getToken = () => (typeof localStorage !== "undefined" ? localStorage.getItem("token") || "" : "");`,
+              `export async function callApi(route, { method = "GET", query = null, body = null } = {}) {`,
+              `  const qs = query ? "?" + new URLSearchParams(query).toString() : "";`,
+              `  const t = getToken();`,
+              `  const h = { ...(body ? { "Content-Type": "application/json" } : {}), ...(t ? { Authorization: "Bearer " + t } : {}) };`,
+              `  const res = await fetch(BASE_URL + route + qs, { method, headers: h, ...(body ? { body: JSON.stringify(body) } : {}) });`,
+              `  const data = await res.json().catch(() => ({}));`,
+              `  return { ok: res.ok, status: res.status, data };`,
+              `}`
+            ].join("\n");
 
-            const created = [];
-            for (const [rel, body] of specs) {
-              if (writeFile(rel, body)) created.push(rel);
-            }
-            console.log("Analysis complete. Created files:", created);
+            const txScreen = [
+              `import { useState } from "react";`,
+              `import { callApi } from "../services/apiClient";`,
+              `export default function TransactionsScreen({ wallet, onResult }) {`,
+              `  const [to, setTo] = useState(wallet); const [owner, setOwner] = useState(wallet); const [spender, setSpender] = useState(wallet);`,
+              `  const [amount, setAmount] = useState("10"); const [action, setAction] = useState("transfer");`,
+              `  const run = async (e) => { e.preventDefault();`,
+              `    const map = {`,
+              `      transfer: ["/api/token/transfer", "POST", { to, amount }],`,
+              `      approve: ["/api/token/approve", "POST", { spender, amount }],`,
+              `      transferFrom: ["/api/token/transferFrom", "POST", { from: owner, to, amount }],`,
+              `      mint: ["/api/token/mint", "POST", { to, amount }],`,
+              `      burn: ["/api/token/burn", "POST", { amount }],`,
+              `      allowance: ["/api/token/allowance", "GET", null, { owner, spender }]`,
+              `    };`,
+              `    const [route, method, body, query] = map[action];`,
+              `    const out = await callApi(route, { method, body, query }); onResult(out);`,
+              `  };`,
+              `  return (<form onSubmit={run} className="card stack"><h2>Token Transactions & Allowances</h2>`,
+              `    <div className="row">{["transfer","approve","transferFrom","mint","burn","allowance"].map(k => <button key={k} type="button" className={action===k?"active":""} onClick={()=>setAction(k)}>{k}</button>)}</div>`,
+              `    {(action==="transferFrom"||action==="allowance") && <input value={owner} onChange={e=>setOwner(e.target.value)} placeholder="Owner address" />}`,
+              `    {action!=="burn" && action!=="allowance" && <input value={to} onChange={e=>setTo(e.target.value)} placeholder="Recipient address" />}`,
+              `    {action==="approve"||action==="allowance" ? <input value={spender} onChange={e=>setSpender(e.target.value)} placeholder="Spender address" /> : null}`,
+              `    {action!=="allowance" && <input value={amount} onChange={e=>setAmount(e.target.value)} placeholder="Amount" />}`,
+              `    <button type="submit">Execute {action}</button></form>);`,
+              `}`
+            ].join("\n");
+
+            const appShell = [
+              `import { useEffect, useState } from "react";`,
+              `import manifest from "./archive/analysisManifest.json";`,
+              `import { callApi } from "./services/apiClient";`,
+              `import TransactionsScreen from "./screens/TransactionsScreen";`,
+              `const TABS = ["dashboard","balances","transactions","endpoints","auth"];`,
+              `export default function App() {`,
+              `  const [tab, setTab] = useState("dashboard");`,
+              `  const [wallet, setWallet] = useState(manifest.defaultWallet || "");`,
+              `  const [token, setToken] = useState(() => localStorage.getItem("token") || "");`,
+              `  const [out, setOut] = useState(null);`,
+              `  const [health, setHealth] = useState(null);`,
+              `  const loadBalance = async () => setOut(await callApi("/api/token/balance", { query: { address: wallet } }));`,
+              `  useEffect(() => { callApi("/api/health").then(setHealth).catch(()=>{}); }, []);`,
+              `  const saveToken = () => { localStorage.setItem("token", token.trim()); setOut({ ok: true, status: 200, data: { tokenSaved: true } }); };`,
+              `  return (<div className="shell"><header className="bar"><strong>{manifest.contractName} Console</strong><span className="pill">{health?.ok ? "API Online" : "API Check"}</span></header>`,
+              `    <nav className="tabs">{TABS.map(t => <button key={t} className={tab===t?"active":""} onClick={()=>setTab(t)}>{t}</button>)}</nav>`,
+              `    <main className="grid"><section className="stack">`,
+              `      <div className="card row"><input value={wallet} onChange={e=>setWallet(e.target.value)} style={{flex:1}} /><button onClick={loadBalance}>Read Balance</button></div>`,
+              `      {tab==="dashboard" && <div className="card stack"><h2>Overview</h2><p>Backend: {manifest.backendUrl}</p><p>Contract: {manifest.contractAddress || "Not in artifact"}</p><p>Routes: {manifest.routes.length} · ABI fns: {manifest.abiFunctions.length}</p></div>}`,
+              `      {tab==="balances" && <div className="card stack"><h2>Balances</h2><pre>{JSON.stringify(out?.data ?? null, null, 2)}</pre></div>}`,
+              `      {tab==="transactions" && <TransactionsScreen wallet={wallet} onResult={setOut} />}`,
+              `      {tab==="endpoints" && <div className="card stack"><h2>Discovered Backend Routes</h2><ul>{manifest.routes.map(r => <li key={r}><code>{r}</code> — {manifest.capabilities?.[r]?.status ?? 0}</li>)}</ul></div>}`,
+              `      {tab==="auth" && <div className="card stack"><h2>Bearer Token</h2><input value={token} onChange={e=>setToken(e.target.value)} placeholder="Paste token" /><button onClick={saveToken}>Save Token</button></div>}`,
+              `    </section><aside className="card"><h3>Response</h3><pre>{JSON.stringify(out, null, 2)}</pre></aside></main></div>);`,
+              `}`
+            ].join("\n");
+
+            const css = [
+              `:root{--bg:#0b0818;--card:#15102d;--accent:#7c3aed;--border:rgba(255,255,255,.14);--fg:#f5f3ff}`,
+              `*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif}`,
+              `.bar,.tabs{display:flex;gap:8px;padding:12px 16px;border-bottom:1px solid var(--border);overflow-x:auto;align-items:center}`,
+              `.grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;padding:16px}`,
+              `.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px}.stack{display:grid;gap:12px}.row{display:flex;gap:8px;flex-wrap:wrap}`,
+              `input,button{padding:9px 12px;border-radius:9px;border:1px solid var(--border);background:#211947;color:var(--fg)}button.active{border-color:var(--accent);background:#3b2478}`,
+              `pre{overflow:auto;margin:0;font-size:12px}@media(max-width:900px){.grid{grid-template-columns:1fr}}`
+            ].join("\n");
+
+            writeFile("src/services/apiClient.js", apiClient, forceUi);
+            writeFile("src/screens/TransactionsScreen.jsx", txScreen, forceUi);
+            writeFile("src/App.jsx", appShell, forceUi);
+            writeFile("src/styles/app.css", css, forceUi);
+            writeFile("src/main.jsx", `import { StrictMode } from "react";\nimport { createRoot } from "react-dom/client";\nimport "./styles/app.css";\nimport App from "./App";\ncreateRoot(document.getElementById("root")).render(<StrictMode><App /></StrictMode>);\n`, forceUi);
           })();
           EOF
 
-      - name: Commit frontend changes safely to main
+      - name: Commit UI safely without rebase conflicts
         env:
           TARGET_DIR: ${{ inputs.target_dir }}
           BASE_REF: ${{ github.ref_name }}
@@ -158,10 +219,18 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -- "$TARGET_DIR"
           if git diff --cached --quiet; then
-            echo "No frontend changes to commit."
+            echo "No changes to commit."
             exit 0
           fi
-          git commit -m "feat(frontend): auto-analyzed PWA manifest & capability modules"
+          git commit -m "feat(frontend): generated UI tabs, screens & transaction forms"
           git fetch origin "$BASE_REF"
-          git rebase "origin/$BASE_REF"
+          if ! git rebase "origin/$BASE_REF"; then
+            git rebase --abort || true
+            git checkout -B "$BASE_REF" "origin/$BASE_REF"
+            git checkout --orphan tmp_ui
+            git add -- "$TARGET_DIR"
+            git commit -m "feat(frontend): sync generated UI screens"
+            git checkout -B "$BASE_REF" "origin/$BASE_REF"
+            git cherry-pick --strategy-option=theirs tmp_ui || git checkout --theirs -- "$TARGET_DIR" && git add -- "$TARGET_DIR" && git commit --no-edit || true
+          fi
           git push origin "HEAD:refs/heads/$BASE_REF"
