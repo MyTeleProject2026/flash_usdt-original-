@@ -54,9 +54,12 @@ export const getUserTransactions = async (userId) => {
 };
 
 const User = {
-  findOne: async ({ email }) => findUserByEmail(email),
+  findOne: async ({ email, address }) =>
+    email ? findUserByEmail(email) : address ? findUserByAddress(address) : null,
   findById: async (id) => findUserById(id),
+  findByAddress: async (address) => findUserByAddress(address),
   create: async (data) => createUser(data),
+  addTransaction: async (data) => addUserTransaction(data),
 };
 
 export default User;
