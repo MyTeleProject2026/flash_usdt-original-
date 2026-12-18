@@ -237,7 +237,7 @@ jobs:
               `  else if (p.includes("approve")) { fields.push({ name: "spender", placeholder: "Spender", required: true }); fields.push({ name: "amount", placeholder: "Amount", required: true }); }`,
               `  else if (p.includes("transferfrom")) { fields.push({ name: "from", placeholder: "From", required: true }); fields.push({ name: "to", placeholder: "To", required: true }); fields.push({ name: "amount", placeholder: "Amount", required: true }); }`,
               `  else if (p.includes("transfer") || p.includes("mint")) { fields.push({ name: "to", placeholder: "Recipient", required: true }); fields.push({ name: "amount", placeholder: "Amount", required: true }); }`,
-              `  else if (p.includes("burn")) fields.push({ name: "amount", placeholder: "Amount", required: true });`,
+              `  else if (p.includes("burn")) { fields.push({ name: "amount", placeholder: "Amount", required: true }); }`,
               `  else if (p.includes("login") || p.includes("auth")) { fields.push({ name: "email", placeholder: "Email", required: false }); fields.push({ name: "password", placeholder: "Password", required: false }); }`,
               `  else if (method !== "GET") fields.push({ name: "payloadJson", placeholder: '{"key":"value"}', required: false });`,
               `  return fields;`,
@@ -373,7 +373,7 @@ jobs:
           })();
           EOF
 
-      - name: Commit & sync Frontend/my_app cleanly to main
+      - name: Backup target dir & sync cleanly to main
         env:
           TARGET_DIR: ${{ inputs.target_dir }}
           BASE_REF: ${{ github.ref_name }}
@@ -381,18 +381,27 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if [ ! -d "$TARGET_DIR" ]; then
+            echo "Target directory $TARGET_DIR does not exist."
+            exit 1
+          fi
+
+          rm -rf /tmp/ui_out
+          cp -R "$TARGET_DIR" /tmp/ui_out
+
+          git fetch origin "$BASE_REF"
+          git checkout -B "$BASE_REF" "origin/$BASE_REF"
+
+          rm -rf "$TARGET_DIR"
+          mkdir -p "$(dirname "$TARGET_DIR")"
+          cp -R /tmp/ui_out "$TARGET_DIR"
+
           git add -- "$TARGET_DIR"
           if git diff --cached --quiet; then
             echo "No frontend changes to commit."
             exit 0
           fi
-          git commit -m "feat(frontend): E2E backend/ABI catalog & interactive UI"
-          git fetch origin "$BASE_REF"
-          if ! git rebase -X theirs "origin/$BASE_REF"; then
-            git rebase --abort || true
-            git checkout -B "$BASE_REF" "origin/$BASE_REF"
-            git checkout -- "$TARGET_DIR/src/archive/analysisManifest.json" "$TARGET_DIR/src/archive/archiveCatalog.json" 2>/dev/null || true
-            git add -- "$TARGET_DIR"
-            git commit --allow-empty -m "chore(frontend): sync generated archive catalog"
-          fi
+
+          git commit -m "feat(frontend): sync E2E catalog & UI screens"
           git push origin "HEAD:refs/heads/$BASE_REF"
