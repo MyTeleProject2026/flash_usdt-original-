@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-18T18:54:36.728Z",
+  "generatedAt": "2026-12-18T19:47:21.413Z",
   "backendUrl": "https://flash-usdt-i41s.onrender.com",
   "defaultWallet": "THPvaUhoh2Qn2y9THCZML3H815hhFhn5YC",
   "contractName": "FlashUSDT",
@@ -7,13 +7,7 @@
   "decimals": 6,
   "counts": {
     "backend": 15,
-    "tokenDev": 34,
-    "frontend": 15
-  },
-  "detectedFrontend": {
-    "hasAuthProvider": false,
-    "hasBalanceHook": false,
-    "existingCount": 15
+    "tokenDev": 34
   },
   "routes": [
     "/api/auth",
@@ -28,11 +22,8 @@
     "/api/token/burn",
     "/api/token/mint",
     "/api/token/transfer",
-    "/api/token/transfer-from"
-  ],
-  "handlers": [
-    "getAllowance",
-    "getBalance"
+    "/api/token/transfer-from",
+    "/api/token/transferFrom"
   ],
   "abiFunctions": [
     "allowance",
@@ -50,68 +41,73 @@
   "capabilities": {
     "/api/auth": {
       "reachable": true,
-      "status": 502,
-      "allow": ""
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
     },
     "/api/auth/login": {
       "reachable": true,
-      "status": 502,
-      "allow": ""
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
     },
     "/api/auth/register": {
       "reachable": true,
-      "status": 502,
-      "allow": ""
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
     },
     "/api/connection": {
       "reachable": true,
-      "status": 502,
-      "allow": ""
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
     },
     "/api/health": {
       "reachable": true,
-      "status": 502,
-      "allow": ""
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
     },
     "/api/token": {
       "reachable": true,
-      "status": 502,
-      "allow": ""
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
     },
     "/api/token/allowance": {
       "reachable": true,
-      "status": 502,
-      "allow": ""
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
     },
     "/api/token/approve": {
       "reachable": true,
-      "status": 502,
-      "allow": ""
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
     },
     "/api/token/balance": {
       "reachable": true,
-      "status": 502,
-      "allow": ""
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
     },
     "/api/token/burn": {
       "reachable": true,
-      "status": 502,
-      "allow": ""
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
     },
     "/api/token/mint": {
       "reachable": true,
-      "status": 502,
-      "allow": ""
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
     },
     "/api/token/transfer": {
       "reachable": true,
-      "status": 502,
-      "allow": ""
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
     },
     "/api/token/transfer-from": {
       "reachable": true,
-      "status": 502,
-      "allow": ""
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
+    },
+    "/api/token/transferFrom": {
+      "reachable": true,
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
     }
   }
 }
