@@ -8,7 +8,10 @@ import User, {
   addUserTransaction,
   getUserTransactions,
 } from "../models/User.js";
-import FlashUSDT from "../utils/FlashUSDT.js";
+import {
+  getFlashUSDTContract,
+  FlashUSDTDeploymentMeta,
+} from "../utils/FlashUSDT.js";
 
 const router = express.Router();
 
@@ -17,19 +20,39 @@ const flashUsdtArtifactPath = path.resolve(
   "token_dev/build/contracts/FlashUSDT.json"
 );
 
-let flashUsdtArtifact = null;
-try {
-  if (fs.existsSync(flashUsdtArtifactPath)) {
-    flashUsdtArtifact = JSON.parse(fs.readFileSync(flashUsdtArtifactPath, "utf8"));
+function loadFlashUsdtArtifact() {
+  if (!fs.existsSync(flashUsdtArtifactPath)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(flashUsdtArtifactPath, "utf8"));
+  } catch (err) {
+    console.error("Failed to load FlashUSDT.json artifact:", err.message);
+    return null;
   }
-} catch (err) {
-  console.error("Failed to load FlashUSDT.json artifact:", err.message);
 }
 
-router.get("/manifest", (req, res) => {
-  const networks = flashUsdtArtifact?.networks || {};
+router.get("/manifest", async (req, res) => {
+  const artifact = loadFlashUsdtArtifact();
+  const networks = artifact?.networks || {};
+
+  let contractInstance = null;
+  try {
+    contractInstance = await getFlashUSDTContract();
+  } catch (err) {
+    console.error("Error resolving FlashUSDT contract for manifest:", err.message);
+  }
+
+  const forwardedProto = req.get("x-forwarded-proto");
+  const protocol = forwardedProto ? forwardedProto.split(",")[0].trim() : req.protocol;
+  const host = req.get("host");
+  const inferredBaseUrl = host ? `${protocol}://${host}` : "https://flash-usdt-i41s.onrender.com";
+  const backendBaseUrl = (
+    process.env.BACKEND_URL ||
+    process.env.RENDER_EXTERNAL_URL ||
+    inferredBaseUrl
+  ).replace(/\/+$/, "");
+
   res.status(200).json({
-    backendBaseUrl: "https://flash-usdt-i41s.onrender.com",
+    backendBaseUrl,
     authRoutes: {
       register: "/api/auth/register",
       login: "/api/auth/login",
@@ -41,12 +64,13 @@ router.get("/manifest", (req, res) => {
       mint: "/api/token/mint",
       burn: "/api/token/burn",
       approve: "/api/token/approve",
-      transferFrom: "/api/token/tranferFrom",
+      transferFrom: "/api/token/transfer-from",
     },
     contract: {
-      name: flashUsdtArtifact?.contractName || "FlashUSDT",
+      name: artifact?.contractName || "FlashUSDT",
       networks,
-      hasFlashUsdtClient: Boolean(FlashUSDT),
+      deploymentMeta: FlashUSDTDeploymentMeta,
+      hasFlashUsdtClient: Boolean(contractInstance),
     },
   });
 });
