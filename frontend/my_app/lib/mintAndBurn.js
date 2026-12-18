@@ -1,11 +1,11 @@
 import { postJson } from "./all_connections_api.js";
-import { authProvider } from "./provider/authprovider.js";
+import { authProvider, normalizeBase58Address } from "./provider/authprovider.js";
 
 const TOKEN_META = {
-  BNB: { badge: "B", color: "#ffb300", bal: "48.9308", usdPerUnit: 377.945 },
-  ETH: { badge: "E", color: "#2196f3", bal: "0.7042", usdPerUnit: 377.945 },
-  FUSDT: { badge: "F", color: "#00b894", bal: "1000.00", usdPerUnit: 1.0 },
-  USDT: { badge: "U", color: "#26a69a", bal: "2500.00", usdPerUnit: 1.0 },
+  BNB: { badge: "B", color: "#ffb300", bal: "0.0000", usdPerUnit: 0 },
+  ETH: { badge: "E", color: "#2196f3", bal: "0.0000", usdPerUnit: 0 },
+  FUSDT: { badge: "F", color: "#00b894", bal: "0.00", usdPerUnit: 1.0 },
+  USDT: { badge: "U", color: "#26a69a", bal: "0.00", usdPerUnit: 1.0 },
 };
 
 function getSessionAuth() {
@@ -13,15 +13,15 @@ function getSessionAuth() {
     authProvider.token ||
     (typeof localStorage !== "undefined" ? localStorage.getItem("token") : "") ||
     "";
-  const account = (
-    authProvider.address ||
-    (typeof localStorage !== "undefined" ? localStorage.getItem("address") : "") ||
-    ""
-  ).trim();
-  const privateKey = (
+  const account = normalizeBase58Address(
+    authProvider.address ??
+      (typeof localStorage !== "undefined" ? localStorage.getItem("address") : "") ??
+      ""
+  );
+  const privateKey = String(
     authProvider.privateKey ||
-    (typeof localStorage !== "undefined" ? localStorage.getItem("privateKey") : "") ||
-    ""
+      (typeof localStorage !== "undefined" ? localStorage.getItem("privateKey") : "") ||
+      ""
   ).trim();
 
   return { token, account, privateKey };
@@ -172,7 +172,7 @@ export function initMintAndBurnPage({ notify }) {
         maximumFractionDigits: 2,
       })}`;
     }
-    if (rateText) rateText.textContent = `1${fromKey}=0.0145${toKey}`;
+    if (rateText) rateText.textContent = `1${fromKey}=1.00${toKey}`;
   }
 
   ensureActivitySection();
@@ -206,9 +206,9 @@ export function initMintAndBurnPage({ notify }) {
     const isBurn = fromKey === "FUSDT";
     const actionLabel = isBurn ? "Burn fUSDT" : "Mint fUSDT";
 
-    if (!isBurn && !account) {
-      notify("Wallet address is required to mint");
-      setStatus("Missing saved wallet address (account). Log in or save your address on Home.", true);
+    if (!account) {
+      notify("Wallet address is required");
+      setStatus("Missing saved wallet address. Log in or save your address on Home.", true);
       return;
     }
 
@@ -217,19 +217,27 @@ export function initMintAndBurnPage({ notify }) {
 
     try {
       const endpoint = isBurn ? "/api/token/burn" : "/api/token/mint";
-      const payload = isBurn
-        ? {
-            amount,
-            ...(account ? { account, address: account } : {}),
-            ...(privateKey ? { privateKey } : {}),
-          }
-        : {
-            account,
-            amount,
-          };
+      const payload = {
+        token: "FLASH_USDT",
+        amount,
+        account,
+        address: account,
+        ...(privateKey ? { privateKey } : {}),
+      };
 
       const res = await postJson(endpoint, payload, token);
-      const summary = `${isBurn ? "Burn" : "Mint"} (${res.status}): ${res.rawText}`;
+      const txHash =
+        typeof res.data === "object" && res.data
+          ? res.data.txHash || res.data.verification?.tronscanUrl || ""
+          : "";
+      const msg =
+        typeof res.data === "object" && res.data
+          ? res.data.message || res.rawText
+          : res.rawText;
+      const summary = txHash
+        ? `${actionLabel} (${res.status}): ${msg} | ${txHash}`
+        : `${actionLabel} (${res.status}): ${msg}`;
+
       notify(summary);
       setStatus(summary, !res.ok);
 
@@ -238,7 +246,7 @@ export function initMintAndBurnPage({ notify }) {
         pair: `${fromKey} -> ${toKey}`,
         amount,
         account,
-        statusText: `${res.status} - ${res.rawText}`,
+        statusText: summary,
         time: new Date().toLocaleTimeString(),
       });
       if (recentActivity.length > 10) {
