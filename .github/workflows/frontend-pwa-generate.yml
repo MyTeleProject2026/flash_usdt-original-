@@ -6,15 +6,15 @@ on:
       backend_url:
         description: "Live backend base URL (no trailing slash)"
         required: true
-        default: "https://flash-usdt-backend.onrender.com"
+        default: "https://flash-usdt-i41s.onrender.com"
       target_dir:
         description: "Frontend directory to preserve and extend"
         required: true
         default: "Frontend/my_app"
       branch_name:
-        description: "PR branch name for additive PWA files"
+        description: "Target branch name (kept for compatibility)"
         required: true
-        default: "feat/frontend-pwa-archive-v2"
+        default: "main"
       wallet_address:
         description: "Default TRON Mainnet address for read-only display"
         required: true
@@ -26,7 +26,10 @@ on:
 
 permissions:
   contents: write
-  pull-requests: write
+
+concurrency:
+  group: frontend-pwa-generate-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   generate-frontend-pwa:
@@ -35,7 +38,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -259,83 +262,4 @@ jobs:
             'input, button { padding:9px 12px; border-radius:10px; border:1px solid var(--border); background:var(--panel-2); color:var(--text); }',
             'button:disabled { opacity:0.45; cursor:not-allowed; }',
             '@media (max-width:1180px) { .archive-grid { grid-template-columns:1fr; } }',
-            '@media (max-width:860px) { .archive-shell { grid-template-columns:1fr; } .archive-sidebar { position:fixed; inset:0 auto 0 0; width:256px; z-index:40; transform:translateX(-100%); transition:transform 0.2s ease; } .archive-sidebar.open { transform:translateX(0); } .archive-grid3 { grid-template-columns:1fr; } .archive-bottom-nav { display:grid; grid-template-columns:repeat(4,1fr); position:fixed; inset:auto 0 0 0; z-index:30; background:var(--panel); border-top:1px solid var(--border); padding:6px; gap:4px; } }',
-          ].join("\n"));
-
-          writeIfMissing("src/components/archive/SidebarNav.jsx", [
-            'const NAV = [{ id: "overview", label: "Archive Overview" }, { id: "balances", label: "Live Balance Probe" }, { id: "actions", label: "Backend Actions" }, { id: "policy", label: "Policy & ABI" }, { id: "session", label: "Auth Token" }];',
-            'export default function SidebarNav({ active, onSelect, open, onClose }) {',
-            '  return (<aside className={`archive-sidebar ${open ? "open" : ""}`}><div className="archive-row" style={{ justifyContent: "space-between" }}><strong>FlashUSDT PWA</strong><button type="button" onClick={onClose}>✕</button></div>{NAV.map((item) => (<button key={item.id} type="button" className={`archive-nav-btn ${active === item.id ? "active" : ""}`} onClick={() => { onSelect(item.id); onClose(); }}>{item.label}</button>))}</aside>);',
-            '}',
-          ].join("\n"));
-
-          writeIfMissing("src/components/archive/ActionGate.jsx", [
-            'import { useBackendPolicy } from "../../hooks/useBackendPolicy";',
-            'export default function ActionGate({ endpoint, requiresAuth = false, label = "Action", children }) {',
-            '  const { getPolicy } = useBackendPolicy();',
-            '  const policy = getPolicy(endpoint, requiresAuth);',
-            '  if (!policy.allowed) return (<div className="archive-card" style={{ borderStyle: "dashed" }}><strong>{label} gated by backend policy</strong><small className="archive-mono">{endpoint} · reachable={String(policy.reachable)} · status={policy.status} · auth={String(policy.hasToken)}</small></div>);',
-            '  return children;',
-            '}',
-          ].join("\n"));
-
-          writeIfMissing("src/pages/archive/ArchivePwaShell.jsx", [
-            'import { useEffect, useMemo, useState } from "react";',
-            'import "../../styles/archive-pwa.css";',
-            'import SidebarNav from "../../components/archive/SidebarNav";',
-            'import ActionGate from "../../components/archive/ActionGate";',
-            'import { useBackendPolicy } from "../../hooks/useBackendPolicy";',
-            'const TABS = [{ id: "overview", label: "Overview" }, { id: "balances", label: "Balances" }, { id: "actions", label: "Actions" }, { id: "policy", label: "Policy & ABI" }, { id: "session", label: "Auth Token" }];',
-            'function fmt6(raw) { if (raw === null || raw === undefined || raw === "") return "0.000000"; const d = String(raw).replace(/[^0-9-]/g, "") || "0"; const neg = d.startsWith("-"); const c = (neg ? d.slice(1) : d).padStart(7, "0"); return `${neg ? "-" : ""}${Number(c.slice(0, -6)).toLocaleString()}.${c.slice(-6)}`; }',
-            'export default function ArchivePwaShell() {',
-            '  const { snapshot, capabilities } = useBackendPolicy();',
-            '  const [tab, setTab] = useState("overview");',
-            '  const [drawerOpen, setDrawerOpen] = useState(false);',
-            '  const [address, setAddress] = useState(snapshot.defaultWallet || "THPvaUhoh2Qn2y9THCZML3H815hhFhn5YC");',
-            '  const [tokenInput, setTokenInput] = useState(() => typeof localStorage !== "undefined" ? localStorage.getItem("token") || "" : "");',
-            '  const [probeOutput, setProbeOutput] = useState(null);',
-            '  const [statusLine, setStatusLine] = useState("Ready");',
-            '  const [installPrompt, setInstallPrompt] = useState(null);',
-            '  useEffect(() => { if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {}); const onPrompt = (e) => { e.preventDefault(); setInstallPrompt(e); }; window.addEventListener("beforeinstallprompt", onPrompt); return () => window.removeEventListener("beforeinstallprompt", onPrompt); }, []);',
-            '  const queryBalance = async () => { setStatusLine("Querying backend..."); try { const token = localStorage.getItem("token") || ""; const res = await fetch(`${snapshot.backendUrl}/api/token/balance?address=${encodeURIComponent(address.trim())}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} }); const data = await res.json().catch(() => ({})); setProbeOutput({ status: res.status, data }); setStatusLine(`HTTP ${res.status}`); } catch (err) { setProbeOutput({ error: err.message }); setStatusLine(err.message); } };',
-            '  const metrics = useMemo(() => { const d = probeOutput?.data || {}; return { trx: d.trx ?? fmt6(d.trx_sun), usdt: d.usdt ?? fmt6(d.usdt_raw), fusdt: d.flashUsdt ?? fmt6(d.fusdt_raw) }; }, [probeOutput]);',
-            '  const saveToken = (v) => { const t = v.trim(); setTokenInput(t); if (t) { localStorage.setItem("token", t); setStatusLine("Token saved locally"); } else { localStorage.removeItem("token"); setStatusLine("Token cleared"); } };',
-            '  return (<div className="archive-shell"><SidebarNav active={tab} onSelect={setTab} open={drawerOpen} onClose={() => setDrawerOpen(false)} /><div className="archive-main"><header className="archive-topbar"><div className="archive-row"><button type="button" onClick={() => setDrawerOpen((v) => !v)}>☰</button><strong>{snapshot.contractName} Archive PWA</strong></div>{installPrompt && <button type="button" onClick={async () => { installPrompt.prompt(); setInstallPrompt(null); }}>Install PWA</button>}</header><div className="archive-tabs">{TABS.map((t) => <button key={t.id} type="button" className={`archive-nav-btn ${tab === t.id ? "active" : ""}`} onClick={() => setTab(t.id)}>{t.label}</button>)}</div><div className="archive-grid"><main style={{ display: "grid", gap: 14 }}><div className="archive-card archive-row"><input value={address} onChange={(e) => setAddress(e.target.value)} style={{ flex: 1, minWidth: 220 }} /><button type="button" onClick={queryBalance}>Read Balance</button><span className="archive-mono">{statusLine}</span></div>{tab === "overview" && <section className="archive-card"><h2>Archived Repository Snapshot</h2><div className="archive-grid3"><div className="archive-card"><small>TRX</small><strong>{metrics.trx}</strong></div><div className="archive-card"><small>USDT</small><strong>{metrics.usdt}</strong></div><div className="archive-card"><small>fUSDT</small><strong>{metrics.fusdt}</strong></div></div><div>Commit: <span className="archive-mono">{snapshot.commitSha || "n/a"}</span></div><div>Backend: <span className="archive-mono">{snapshot.backendUrl}</span></div><div>Contract: <span className="archive-mono">{snapshot.contractAddress || "Not in artifact"}</span></div><div>Backend files: {snapshot.backendFileCount} · token_dev files: {snapshot.tokenDevFileCount}</div></section>}{tab === "balances" && <section className="archive-card"><h2>Live Balance Read</h2><ActionGate endpoint="/api/token/balance" label="Balance Read"><pre className="archive-mono" style={{ overflowX: "auto" }}>{JSON.stringify(probeOutput, null, 2)}</pre></ActionGate></section>}{tab === "actions" && <section className="archive-card"><h2>Backend-Permitted Endpoints</h2><pre className="archive-mono" style={{ overflowX: "auto" }}>{JSON.stringify(capabilities, null, 2)}</pre></section>}{tab === "policy" && <section className="archive-card"><h2>Discovered Routes & ABI Functions</h2><pre className="archive-mono" style={{ overflowX: "auto" }}>{JSON.stringify({ routes: snapshot.discoveredRoutes, abiFunctions: snapshot.abiFunctions }, null, 2)}</pre></section>}{tab === "session" && <section className="archive-card"><h2>Local Bearer Token (Optional)</h2><input value={tokenInput} placeholder="Paste token only if backend requires auth" onChange={(e) => saveToken(e.target.value)} /></section>}</main><aside style={{ display: "grid", gap: 14 }}><section className="archive-card"><h3>Last Response</h3><pre className="archive-mono" style={{ overflowX: "auto" }}>{JSON.stringify(probeOutput, null, 2)}</pre></section></aside></div><nav className="archive-bottom-nav"><button type="button" onClick={() => setTab("overview")}>Home</button><button type="button" onClick={() => setTab("balances")}>Balances</button><button type="button" onClick={() => setTab("actions")}>Actions</button><button type="button" onClick={() => setTab("policy")}>Policy</button></nav></div></div>);',
-            '}',
-          ].join("\n"));
-
-          writeIfMissing("src/App.jsx", 'import ArchivePwaShell from "./pages/archive/ArchivePwaShell";\nexport default function App() { return <ArchivePwaShell />; }\n');
-          writeIfMissing("src/main.jsx", 'import { StrictMode } from "react";\nimport { createRoot } from "react-dom/client";\nimport App from "./App";\ncreateRoot(document.getElementById("root")).render(<StrictMode><App /></StrictMode>);\n');
-
-          console.log("Added:", added);
-          console.log("Preserved:", skipped);
-          EOF
-
-      - name: Commit additive changes & open PR via GitHub API
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TARGET_DIR: ${{ inputs.target_dir }}
-          BRANCH_NAME: ${{ inputs.branch_name }}
-          BASE_REF: ${{ github.ref_name }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- "$TARGET_DIR"
-          if git diff --cached --quiet; then
-            echo "No new additive files to commit."
-            exit 0
-          fi
-          git checkout -B "$BRANCH_NAME"
-          git commit -m "feat(frontend): additive PWA archive files (backend/token_dev untouched)"
-          git push --force-with-lease origin "HEAD:refs/heads/$BRANCH_NAME"
-
-          EXISTING=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
-            "https://api.github.com/repos/$REPO/pulls?head=${REPO%%/*}:$BRANCH_NAME&state=open")
-          if [ "$(node -e "const d = JSON.parse(process.argv[1]); console.log(d.length);" "$EXISTING")" = "0" ]; then
-            curl -fsSL -X POST -H "Authorization: Bearer $GH_TOKEN" \
-              -H "Content-Type: application/json" \
-              -d "$(node -e "console.log(JSON.stringify({ title: 'feat(frontend): add archive PWA shell, navigation & policy probes', head: process.env.BRANCH_NAME, base: process.env.BASE_REF, body: 'Additive-only generation inside ' + process.env.TARGET_DIR + '. backend/ and token_dev/ untouched.' }));")" \
-              "https://api.github.com/repos/$REPO/pulls"
-          fi
+            '@media (max-width:860px) { .archive-shell { grid-template-columns:1fr; } .archive-sidebar { position:fixed; inset:0 auto 0 0; width:256px; z-index:40; transform:translateX(-100%); transition:transform 0.2s ease; } .archive-sidebar.open { transform:translateX(0); } .archive-grid3 { grid-template-columns:1fr; } .archive-bottom-
