@@ -1,0 +1,606 @@
+name: Auto-Build Frontend PWA (Analyzer Driven)
+
+on:
+  workflow_dispatch:
+    inputs:
+      backend_url:
+        description: "Live backend base URL (no trailing slash)"
+        required: true
+        default: "https://flash-usdt-backend.onrender.com"
+      target_dir:
+        description: "Target frontend directory"
+        required: true
+        default: "Frontend/my_app"
+      branch_name:
+        description: "PR branch name"
+        required: true
+        default: "feat/auto-frontend-pwa"
+      wallet_address:
+        description: "Default TRON wallet address"
+        required: true
+        default: "THPvaUhoh2Qn2y9THCZML3H815hhFhn5YC"
+      overwrite_existing:
+        description: "Overwrite existing files inside target_dir (true/false)"
+        required: false
+        default: "false"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  analyze-and-build-frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Analyze backend routes, controllers & token_dev artifacts
+        env:
+          BACKEND_URL: ${{ inputs.backend_url }}
+        run: |
+          mkdir -p /tmp/pwa-analyzer
+          node - <<'EOF'
+          const fs = require("fs");
+          const path = require("path");
+
+          const baseUrl = process.env.BACKEND_URL.replace(/\/+$/, "");
+
+          const walk = (dir) => {
+            if (!fs.existsSync(dir)) return [];
+            return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+              const full = path.join(dir, entry.name);
+              return entry.isDirectory() ? walk(full) : [full];
+            });
+          };
+
+          const sourceFiles = [
+            ...walk("backend/src"),
+            ...walk("token_dev/contracts"),
+            ...walk("token_dev/build"),
+          ];
+
+          const routeMatches = new Set();
+          const methodMatches = new Set();
+
+          for (const file of sourceFiles) {
+            if (!/\.(js|ts|mjs|cjs|sol)$/i.test(file)) continue;
+            const content = fs.readFileSync(file, "utf8");
+            for (const m of content.matchAll(/['"`](\/api\/[a-zA-Z0-9_/:.-]+)['"`]/g)) {
+              routeMatches.add(m[1]);
+            }
+            for (const m of content.matchAll(/\b(get|post|put|patch|delete)\s*\(\s*['"`](\/api\/[^'"`]+)['"`]/gi)) {
+              methodMatches.add(`${m[1].toUpperCase()} ${m[2]}`);
+            }
+          }
+
+          const artifactCandidates = [
+            "token_dev/build/contracts/FlashUSDT.json",
+            ...walk("token_dev/build").filter((f) => f.endsWith(".json")),
+          ];
+
+          let contractAddress = null;
+          let contractName = "FlashUSDT";
+          let abiFunctions = [];
+
+          for (const p of artifactCandidates) {
+            if (!fs.existsSync(p)) continue;
+            try {
+              const json = JSON.parse(fs.readFileSync(p, "utf8"));
+              if (Array.isArray(json.abi)) {
+                contractName = json.contractName || contractName;
+                abiFunctions = json.abi
+                  .filter((item) => item && item.type === "function")
+                  .map((item) => ({
+                    name: item.name,
+                    stateMutability: item.stateMutability || "nonpayable",
+                    inputs: (item.inputs || []).map((i) => ({ name: i.name, type: i.type })),
+                  }));
+                const net = Object.values(json.networks || {}).find((n) => n && n.address);
+                if (net && net.address) contractAddress = net.address;
+                break;
+              }
+            } catch (_) {}
+          }
+
+          const discoveredEndpoints = Array.from(routeMatches).sort();
+          const probeTargets = discoveredEndpoints.length
+            ? discoveredEndpoints
+            : [
+                "/api/health",
+                "/api/auth/login",
+                "/api/auth/register",
+                "/api/token/balance",
+                "/api/token/allowance",
+                "/api/token/approve",
+                "/api/token/transfer",
+                "/api/token/transferFrom",
+                "/api/token/mint",
+                "/api/token/burn",
+              ];
+
+          (async () => {
+            const capabilities = {};
+            for (const ep of probeTargets) {
+              const url = `${baseUrl}${ep.startsWith("/") ? ep : `/${ep}`}`;
+              try {
+                const res = await fetch(url, { method: "OPTIONS" });
+                capabilities[ep] = {
+                  reachable: true,
+                  status: res.status,
+                  allow: res.headers.get("allow") || res.headers.get("access-control-allow-methods") || "",
+                };
+              } catch (err) {
+                capabilities[ep] = {
+                  reachable: false,
+                  status: 0,
+                  allow: "",
+                  error: err.message,
+                };
+              }
+            }
+
+            const plan = {
+              generatedAt: new Date().toISOString(),
+              backendUrl: baseUrl,
+              contractName,
+              contractAddress,
+              decimals: 6,
+              discoveredRoutes: discoveredEndpoints,
+              discoveredMethods: Array.from(methodMatches).sort(),
+              abiFunctions,
+              capabilities,
+              features: {
+                auth: discoveredEndpoints.some((r) => r.includes("auth")),
+                balances: discoveredEndpoints.some((r) => r.includes("balance")) || true,
+                allowances: discoveredEndpoints.some((r) => r.includes("allowance") || r.includes("approve")) || true,
+                transfers: discoveredEndpoints.some((r) => r.includes("transfer")) || true,
+                mintBurn: abiFunctions.some((f) => /mint|burn/i.test(f.name)) || discoveredEndpoints.some((r) => /mint|burn/i.test(r)),
+              },
+            };
+
+            fs.writeFileSync("/tmp/pwa-analyzer/plan.json", JSON.stringify(plan, null, 2));
+            console.log("Analyzer plan:", JSON.stringify(plan, null, 2));
+          })();
+          EOF
+
+      - name: Synthesize & write full Frontend PWA source tree
+        env:
+          TARGET_DIR: ${{ inputs.target_dir }}
+          DEFAULT_WALLET: ${{ inputs.wallet_address }}
+          OVERWRITE_EXISTING: ${{ inputs.overwrite_existing }}
+        run: |
+          node - <<'EOF'
+          const fs = require("fs");
+          const path = require("path");
+
+          const plan = JSON.parse(fs.readFileSync("/tmp/pwa-analyzer/plan.json", "utf8"));
+          const targetDir = process.env.TARGET_DIR;
+          const overwrite = String(process.env.OVERWRITE_EXISTING).toLowerCase() === "true";
+
+          const writeAuto = (relPath, content) => {
+            const full = path.join(targetDir, relPath);
+            if (fs.existsSync(full) && !overwrite) return;
+            fs.mkdirSync(path.dirname(full), { recursive: true });
+            fs.writeFileSync(full, content);
+          };
+
+          // Build dynamic API client methods directly from analyzed routes + ABI
+          const clientMethods = [];
+          const hasRoute = (needle) => plan.discoveredRoutes.some((r) => r.toLowerCase().includes(needle));
+
+          clientMethods.push(`health: () => req("${hasRoute("health") ? plan.discoveredRoutes.find((r) => r.toLowerCase().includes("health")) : "/api/health"}").catch(() => ({ ok: false }))`);
+          clientMethods.push(`balance: (address) => req(\`${hasRoute("balance") ? plan.discoveredRoutes.find((r) => r.toLowerCase().includes("balance")) : "/api/token/balance"}?address=\${encodeURIComponent(address)}\`)`);
+
+          for (const route of plan.discoveredRoutes) {
+            const cleanKey = route
+              .replace(/^\/api\//, "")
+              .replace(/[^a-zA-Z0-9]+(.)/g, (_, c) => c.toUpperCase())
+              .replace(/[^a-zA-Z0-9]/g, "");
+            if (!cleanKey || clientMethods.some((m) => m.startsWith(`${cleanKey}:`))) continue;
+            if (route.includes("balance") || route.includes("allowance")) {
+              clientMethods.push(`${cleanKey}: (query = "") => req(\`${route}\${query}\`)`);
+            } else {
+              clientMethods.push(`${cleanKey}: (body = {}) => req("${route}", { method: "POST", body: JSON.stringify(body) })`);
+            }
+          }
+
+          if (!hasRoute("transfer")) {
+            clientMethods.push(`transfer: (body) => req("/api/token/transfer", { method: "POST", body: JSON.stringify(body) })`);
+          }
+          if (!hasRoute("transferfrom")) {
+            clientMethods.push(`transferFrom: (body) => req("/api/token/transferFrom", { method: "POST", body: JSON.stringify(body) })`);
+          }
+          if (!hasRoute("approve")) {
+            clientMethods.push(`approve: (body) => req("/api/token/approve", { method: "POST", body: JSON.stringify(body) })`);
+          }
+          if (!hasRoute("allowance")) {
+            clientMethods.push(`allowance: (owner, spender) => req(\`/api/token/allowance?owner=\${encodeURIComponent(owner)}&spender=\${encodeURIComponent(spender)}\`)`);
+          }
+          if (!hasRoute("mint")) {
+            clientMethods.push(`mint: (body) => req("/api/token/mint", { method: "POST", body: JSON.stringify(body) })`);
+          }
+          if (!hasRoute("burn")) {
+            clientMethods.push(`burn: (body) => req("/api/token/burn", { method: "POST", body: JSON.stringify(body) })`);
+          }
+          if (!hasRoute("login")) {
+            clientMethods.push(`login: (body) => req("/api/auth/login", { method: "POST", body: JSON.stringify(body) })`);
+          }
+
+          writeAuto("package.json", JSON.stringify({
+            name: "flash-usdt-pwa",
+            private: true,
+            version: "1.0.0",
+            type: "module",
+            scripts: {
+              dev: "vite",
+              build: "vite build",
+              preview: "vite preview"
+            },
+            dependencies: {
+              react: "^19.0.0",
+              "react-dom": "^19.0.0"
+            },
+            devDependencies: {
+              "@vitejs/plugin-react": "^4.3.0",
+              vite: "^6.0.0"
+            }
+          }, null, 2));
+
+          writeAuto("vite.config.js", `import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+
+export default defineConfig({
+  plugins: [react()],
+  build: { outDir: "dist", emptyOutDir: true }
+});
+`);
+
+          writeAuto("index.html", `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#4c1d95" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <title>${plan.contractName} PWA</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
+`);
+
+          writeAuto("public/manifest.webmanifest", JSON.stringify({
+            name: `${plan.contractName} Workspace`,
+            short_name: plan.contractName,
+            start_url: "/",
+            display: "standalone",
+            background_color: "#0b0818",
+            theme_color: "#4c1d95",
+            icons: []
+          }, null, 2));
+
+          writeAuto("public/sw.js", `const CACHE = "flash-usdt-pwa-v1";
+self.addEventListener("install", (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/", "/index.html", "/manifest.webmanifest"])).catch(() => {}));
+  self.skipWaiting();
+});
+self.addEventListener("activate", (e) => {
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))));
+  self.clients.claim();
+});
+self.addEventListener("fetch", (e) => {
+  if (e.request.method !== "GET") return;
+  const u = new URL(e.request.url);
+  if (u.origin !== self.location.origin) return;
+  e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request)));
+});
+`);
+
+          writeAuto("src/generated/backendPlan.json", JSON.stringify(plan, null, 2));
+          writeAuto("src/generated/defaultWallet.json", JSON.stringify({ address: process.env.DEFAULT_WALLET }, null, 2));
+
+          writeAuto("src/services/apiClient.js", `import plan from "../generated/backendPlan.json";
+
+const BASE_URL = import.meta.env.VITE_API_URL || plan.backendUrl;
+
+async function req(endpoint, options = {}) {
+  const token = localStorage.getItem("token") || "";
+  const res = await fetch(\`\${BASE_URL}\${endpoint}\`, {
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: \`Bearer \${token}\` } : {}),
+      ...(options.headers || {}),
+    },
+    ...options,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.message || data.error || \`HTTP \${res.status}\`);
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
+  return data;
+}
+
+export const apiClient = {
+  ${clientMethods.join(",\n  ")}
+};
+`);
+
+          writeAuto("src/styles/app.css", `:root {
+  --bg: #0b0818;
+  --panel: #15102d;
+  --panel-2: #211947;
+  --border: rgba(255,255,255,0.12);
+  --text: #f5f3ff;
+  --muted: #b7aed8;
+  --accent: #7c3aed;
+  --ok: #34d399;
+  --err: #fb7185;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+.shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100dvh; }
+.sidebar { background: var(--panel); border-right: 1px solid var(--border); padding: 16px; display: flex; flex-direction: column; gap: 6px; }
+.main-col { display: flex; flex-direction: column; min-width: 0; }
+.topbar { position: sticky; top: 0; z-index: 20; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; background: rgba(11,8,24,0.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); }
+.tabs { display: flex; gap: 6px; overflow-x: auto; padding: 8px 16px; border-bottom: 1px solid var(--border); }
+.content { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; padding: 16px; padding-bottom: 84px; align-items: start; }
+.stack { display: grid; gap: 14px; }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 16px; display: grid; gap: 10px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.nav-btn { text-align: left; padding: 9px 12px; border-radius: 10px; border: 1px solid transparent; background: transparent; color: var(--text); cursor: pointer; white-space: nowrap; }
+.nav-btn.active { background: var(--panel-2); border-color: var(--accent); }
+input, select, button { padding: 9px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
+.ok { color: var(--ok); }
+.err { color: var(--err); }
+.bottom-nav { display: none; }
+@media (max-width: 1180px) { .content { grid-template-columns: 1fr; } }
+@media (max-width: 860px) {
+  .shell { grid-template-columns: 1fr; }
+  .sidebar { position: fixed; inset: 0 auto 0 0; width: 256px; z-index: 40; transform: translateX(-100%); transition: transform 0.2s ease; }
+  .sidebar.open { transform: translateX(0); }
+  .grid3 { grid-template-columns: 1fr; }
+  .bottom-nav { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; inset: auto 0 0 0; z-index: 30; background: var(--panel); border-top: 1px solid var(--border); padding: 6px; gap: 4px; }
+}
+`);
+
+          writeAuto("src/App.jsx", `import { useCallback, useEffect, useMemo, useState } from "react";
+import "./styles/app.css";
+import plan from "./generated/backendPlan.json";
+import defaultWallet from "./generated/defaultWallet.json";
+import { apiClient } from "./services/apiClient";
+
+const ROUTES = [
+  { id: "home", label: "Overview", mobile: true },
+  { id: "operations", label: "Mint / Burn / Transfer", mobile: true },
+  { id: "allowance", label: "Allowance", mobile: false },
+  { id: "auth", label: "Auth & Session", mobile: false },
+  { id: "policy", label: "Backend Policy", mobile: true },
+  { id: "abi", label: "Contract & ABI", mobile: true },
+];
+
+function fmt6(val) {
+  if (val === null || val === undefined || val === "") return "0.000000";
+  const digits = String(val).replace(/[^0-9-]/g, "") || "0";
+  const neg = digits.startsWith("-");
+  const clean = (neg ? digits.slice(1) : digits).padStart(7, "0");
+  return \`\${neg ? "-" : ""}\${Number(clean.slice(0, -6)).toLocaleString()}.\${clean.slice(-6)}\`;
+}
+
+export default function App() {
+  const [route, setRoute] = useState("home");
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [address, setAddress] = useState(defaultWallet.address);
+  const [toAddress, setToAddress] = useState("");
+  const [amount, setAmount] = useState("35000");
+  const [balances, setBalances] = useState(null);
+  const [logs, setLogs] = useState([]);
+  const [installEvent, setInstallEvent] = useState(null);
+
+  const pushLog = useCallback((action, status, detail) => {
+    setLogs((prev) => [{ at: new Date().toLocaleTimeString(), action, status, detail }, ...prev.slice(0, 49)]);
+  }, []);
+
+  const canCall = useCallback((endpoint) => {
+    const cap = plan.capabilities?.[endpoint];
+    if (!cap) return true;
+    return cap.reachable !== false && cap.status !== 404;
+  }, []);
+
+  const refreshBalance = useCallback(async () => {
+    try {
+      const data = await apiClient.balance(address.trim());
+      setBalances(data);
+      pushLog("balance", "ok", "Synced");
+    } catch (err) {
+      pushLog("balance", "err", \`(\${err.status || "ERR"}) \${err.message}\`);
+    }
+  }, [address, pushLog]);
+
+  useEffect(() => {
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+    const onPrompt = (e) => { e.preventDefault(); setInstallEvent(e); };
+    window.addEventListener("beforeinstallprompt", onPrompt);
+    return () => window.removeEventListener("beforeinstallprompt", onPrompt);
+  }, []);
+
+  useEffect(() => { refreshBalance(); }, [refreshBalance]);
+
+  const runAction = async (name, endpoint, fn) => {
+    try {
+      const res = await fn();
+      pushLog(name, "ok", res?.txHash || JSON.stringify(res));
+      refreshBalance();
+    } catch (err) {
+      pushLog(name, "err", \`(\${err.status || "ERR"}) \${err.message}\`);
+    }
+  };
+
+  const metrics = useMemo(() => ({
+    trx: balances?.trx ?? fmt6(balances?.trx_sun),
+    usdt: balances?.usdt ?? fmt6(balances?.usdt_raw),
+    fusdt: balances?.flashUsdt ?? fmt6(balances?.fusdt_raw),
+  }), [balances]);
+
+  return (
+    <div className="shell">
+      <aside className={\`sidebar \${drawerOpen ? "open" : ""}\`}>
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <strong>{plan.contractName} PWA</strong>
+          <button type="button" onClick={() => setDrawerOpen(false)}>✕</button>
+        </div>
+        {ROUTES.map((r) => (
+          <button key={r.id} type="button" className={\`nav-btn \${route === r.id ? "active" : ""}\`} onClick={() => { setRoute(r.id); setDrawerOpen(false); }}>
+            {r.label}
+          </button>
+        ))}
+        <div className="card" style={{ marginTop: "auto" }}>
+          <small>Backend</small>
+          <span className="mono">{plan.backendUrl}</span>
+        </div>
+      </aside>
+
+      <div className="main-col">
+        <header className="topbar">
+          <div className="row">
+            <button type="button" onClick={() => setDrawerOpen((v) => !v)}>☰</button>
+            <strong>{ROUTES.find((r) => r.id === route)?.label}</strong>
+          </div>
+          {installEvent && (
+            <button type="button" onClick={async () => { installEvent.prompt(); setInstallEvent(null); }}>
+              Install App
+            </button>
+          )}
+        </header>
+
+        <div className="tabs">
+          {ROUTES.map((r) => (
+            <button key={r.id} type="button" className={\`nav-btn \${route === r.id ? "active" : ""}\`} onClick={() => setRoute(r.id)}>
+              {r.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="content">
+          <main className="stack">
+            <div className="card row">
+              <input value={address} onChange={(e) => setAddress(e.target.value)} style={{ flex: 1, minWidth: 220 }} />
+              <button type="button" onClick={refreshBalance}>Sync</button>
+            </div>
+
+            {(route === "home" || route === "operations") && (
+              <section className="card">
+                <div className="grid3">
+                  <div><small>TRX</small><h3>{metrics.trx}</h3></div>
+                  <div><small>USDT</small><h3>{metrics.usdt}</h3></div>
+                  <div><small>fUSDT</small><h3>{metrics.fusdt}</h3></div>
+                </div>
+              </section>
+            )}
+
+            {(route === "operations" || route === "home") && (
+              <section className="card">
+                <h3>Token Operations (Backend-Permitted)</h3>
+                <input value={toAddress} onChange={(e) => setToAddress(e.target.value)} placeholder="Recipient TRON address" />
+                <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount" />
+                <div className="row">
+                  <button type="button" disabled={!canCall("/api/token/mint")} onClick={() => runAction("mint", "/api/token/mint", () => apiClient.mint({ address, to: address, amount }))}>Mint</button>
+                  <button type="button" disabled={!canCall("/api/token/burn")} onClick={() => runAction("burn", "/api/token/burn", () => apiClient.burn({ address, amount }))}>Burn</button>
+                  <button type="button" disabled={!canCall("/api/token/transfer")} onClick={() => runAction("transfer", "/api/token/transfer", () => apiClient.transfer({ from: address, to: toAddress || address, amount }))}>Transfer</button>
+                  <button type="button" disabled={!canCall("/api/token/transferFrom")} onClick={() => runAction("transferFrom", "/api/token/transferFrom", () => apiClient.transferFrom({ from: address, to: toAddress || address, amount }))}>TransferFrom</button>
+                </div>
+              </section>
+            )}
+
+            {route === "allowance" && (
+              <section className="card">
+                <h3>Allowance & Approve</h3>
+                <input value={toAddress} onChange={(e) => setToAddress(e.target.value)} placeholder="Spender address" />
+                <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Allowance amount" />
+                <div className="row">
+                  <button type="button" disabled={!canCall("/api/token/approve")} onClick={() => runAction("approve", "/api/token/approve", () => apiClient.approve({ owner: address, spender: toAddress || address, amount }))}>Approve</button>
+                  <button type="button" disabled={!canCall("/api/token/allowance")} onClick={() => runAction("allowance", "/api/token/allowance", () => apiClient.allowance(address, toAddress || address))}>Check Allowance</button>
+                </div>
+              </section>
+            )}
+
+            {route === "auth" && (
+              <section className="card">
+                <h3>Session Token</h3>
+                <input placeholder="Paste Bearer JWT if required by backend" onChange={(e) => localStorage.setItem("token", e.target.value.trim())} />
+              </section>
+            )}
+
+            {route === "policy" && (
+              <section className="card">
+                <h3>Discovered Endpoint Capabilities</h3>
+                <pre className="mono" style={{ overflowX: "auto" }}>{JSON.stringify(plan.capabilities, null, 2)}</pre>
+              </section>
+            )}
+
+            {route === "abi" && (
+              <section className="card">
+                <h3>Contract & ABI ({plan.contractAddress || "No address in artifact"})</h3>
+                <pre className="mono" style={{ overflowX: "auto" }}>{JSON.stringify(plan.abiFunctions, null, 2)}</pre>
+              </section>
+            )}
+          </main>
+
+          <aside className="stack">
+            <section className="card">
+              <h3>Live Activity</h3>
+              {logs.length === 0 ? <small>No events yet.</small> : logs.map((l, i) => (
+                <div key={i} className={l.status === "err" ? "err" : "ok"}>
+                  <small>{l.at} · {l.action}</small>
+                  <div className="mono">{l.detail}</div>
+                </div>
+              ))}
+            </section>
+          </aside>
+        </div>
+
+        <nav className="bottom-nav">
+          {ROUTES.filter((r) => r.mobile).map((r) => (
+            <button key={r.id} type="button" onClick={() => setRoute(r.id)}>{r.label.split(" ")[0]}</button>
+          ))}
+        </nav>
+      </div>
+    </div>
+  );
+}
+`);
+
+          writeAuto("src/main.jsx", `import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import App from "./App";
+createRoot(document.getElementById("root")).render(<StrictMode><App /></StrictMode>);
+`);
+          EOF
+
+      - name: Build & verify PWA bundle
+        working-directory: ${{ inputs.target_dir }}
+        run: npm install --no-audit --no-fund && npm run build
+
+      - name: Open PR with generated Frontend PWA
+        uses: peter-evans/create-pull-request@v7
+        with:
+          path: ${{ inputs.target_dir }}
+          branch: ${{ inputs.branch_name }}
+          delete-branch: true
+          title: "feat(frontend): auto-generated PWA from backend & token_dev analysis"
+          commit-message: "feat(frontend): analyzer-driven PWA build"
+          body: |
+            Automatically analyzed `backend/` and `token_dev/` plus live endpoint probes, then generated and built `${{ inputs.target_dir }}`.
