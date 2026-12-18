@@ -22,7 +22,7 @@ export const transfer = async (req, res) => {
   try {
     const { to, amount, address, privateKey } = req.body;
     // await FlashUSDT.methods.transfer(to, amount).send({ from: address, privateKey });
-    
+
     const sender = await User.findOne({ address });
     const receiver = await User.findOne({ address: to });
 
@@ -55,7 +55,7 @@ export const mint = async (req, res) => {
   try {
     const { amount, address, privateKey } = req.body;
     // await FlashUSDT.methods.mint(address, amount).send({ from: address, privateKey });
-    if(!amount || !address || !privateKey) return res.status(400).json({message:"bad request"});
+    if (!amount || !address || !privateKey) return res.status(400).json({ message: "bad request" });
     res.status(200).json({ message: 'Tokens minted successfully' });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -65,8 +65,8 @@ export const mint = async (req, res) => {
 export const burn = async (req, res) => {
   try {
     const { amount, address, privateKey } = req.body;
-     await FlashUSDT.methods.burn(amount).send({ from: address, privateKey });
-    if(!amount || !address || !privateKey) return res.status(400).json({message:"bad request"});
+    await FlashUSDT.methods.burn(amount).send({ from: address, privateKey });
+    if (!amount || !address || !privateKey) return res.status(400).json({ message: "bad request" });
     res.status(200).json({ message: 'Tokens burned successfully' });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -77,8 +77,8 @@ export const burn = async (req, res) => {
 export const approve = async (req, res) => {
   try {
     const { spender, amount, address, privateKey } = req.body;
-     await FlashUSDT.methods.approve(spender, amount).send({ from: address, privateKey });
-    if(!spender || !amount || !address || !privateKey ) return res.status(400).json({message:"bad request"});
+    await FlashUSDT.methods.approve(spender, amount).send({ from: address, privateKey });
+    if (!spender || !amount || !address || !privateKey) return res.status(400).json({ message: "bad request" });
     res.status(200).json({ message: 'Approval set successfully' });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -89,7 +89,7 @@ export const approve = async (req, res) => {
 export const transferFrom = async (req, res) => {
   try {
     const { from, to, amount, address, privateKey } = req.body;
-     await FlashUSDT.methods.transferFrom(from, to, amount).send({ from: address, privateKey });
+    await FlashUSDT.methods.transferFrom(from, to, amount).send({ from: address, privateKey });
 
     const sender = await User.findOne({ address: from });
     const receiver = await User.findOne({ address: to });
