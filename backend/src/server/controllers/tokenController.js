@@ -61,39 +61,6 @@ async function resolveContract(signerTronWeb, tokenType = 'USDT') {
   return { contract, symbol: 'USDT', address: USDT_CONTRACT_ADDRESS };
 }
 
-
-// backend/src/server/controllers/tokenController.js (recordTransactionEntry only)
-async function recordTransactionEntry({ fromAddress, toAddress, amount, txHash }) {
-  const cleanFrom = (fromAddress || "").trim();
-  const cleanTo = (toAddress || "").trim();
-
-  if (cleanFrom) {
-    const sender = await User.findOne({ address: cleanFrom });
-    if (sender) {
-      await User.addUserTransaction({
-        userId: sender.id,
-        transactionType: "send",
-        address: cleanTo,
-        amount: String(amount),
-        txHash: txHash || "",
-      });
-    }
-  }
-
-  if (cleanTo) {
-    const receiver = await User.findOne({ address: cleanTo });
-    if (receiver) {
-      await User.addUserTransaction({
-        userId: receiver.id,
-        transactionType: "receive",
-        address: cleanFrom,
-        amount: String(amount),
-        txHash: txHash || "",
-      });
-    }
-  }
-}
-
 async function recordTransactionEntry({ fromAddress, toAddress, amount, txHash }) {
   const cleanFrom = (fromAddress || '').trim();
   const cleanTo = (toAddress || '').trim();
@@ -106,6 +73,7 @@ async function recordTransactionEntry({ fromAddress, toAddress, amount, txHash }
         transactionType: 'send',
         address: cleanTo,
         amount: String(amount),
+        txHash: txHash || '',
       });
     }
   }
@@ -118,6 +86,7 @@ async function recordTransactionEntry({ fromAddress, toAddress, amount, txHash }
         transactionType: 'receive',
         address: cleanFrom,
         amount: String(amount),
+        txHash: txHash || '',
       });
     }
   }
