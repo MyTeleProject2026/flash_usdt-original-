@@ -1,0 +1,9 @@
+{
+  "name": "FlashUSDT Archive PWA",
+  "short_name": "FlashUSDT",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b0818",
+  "theme_color": "#4c1d95",
+  "icons": []
+}

@@ -1,0 +1,4 @@
+const NAV = [{ id: "overview", label: "Archive Overview" }, { id: "balances", label: "Live Balance Probe" }, { id: "actions", label: "Backend Actions" }, { id: "policy", label: "Policy & ABI" }, { id: "session", label: "Auth Token" }];
+export default function SidebarNav({ active, onSelect, open, onClose }) {
+  return (<aside className={`archive-sidebar ${open ? "open" : ""}`}><div className="archive-row" style={{ justifyContent: "space-between" }}><strong>FlashUSDT PWA</strong><button type="button" onClick={onClose}>✕</button></div>{NAV.map((item) => (<button key={item.id} type="button" className={`archive-nav-btn ${active === item.id ? "active" : ""}`} onClick={() => { onSelect(item.id); onClose(); }}>{item.label}</button>))}</aside>);
+}

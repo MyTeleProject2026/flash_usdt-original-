@@ -1,0 +1,175 @@
+{
+  "capturedAt": "2026-12-18T18:04:19.929Z",
+  "commitSha": "b32f39d1323920c63b758f92406977014a965e3c",
+  "backendUrl": "https://flash-usdt-i41s.onrender.com",
+  "contractName": "FlashUSDT",
+  "contractAddress": null,
+  "decimals": 6,
+  "backendFileCount": 15,
+  "tokenDevFileCount": 34,
+  "discoveredRoutes": [
+    "/api/auth",
+    "/api/auth/login",
+    "/api/auth/register",
+    "/api/connection",
+    "/api/health",
+    "/api/token",
+    "/api/token/allowance",
+    "/api/token/approve",
+    "/api/token/balance",
+    "/api/token/burn",
+    "/api/token/mint",
+    "/api/token/transfer",
+    "/api/token/transfer-from"
+  ],
+  "abiFunctions": [
+    {
+      "name": "allowance",
+      "stateMutability": "view",
+      "inputs": [
+        "owner:address",
+        "spender:address"
+      ]
+    },
+    {
+      "name": "approve",
+      "stateMutability": "nonpayable",
+      "inputs": [
+        "spender:address",
+        "amount:uint256"
+      ]
+    },
+    {
+      "name": "balanceOf",
+      "stateMutability": "view",
+      "inputs": [
+        "account:address"
+      ]
+    },
+    {
+      "name": "burn",
+      "stateMutability": "nonpayable",
+      "inputs": [
+        "amount:uint256"
+      ]
+    },
+    {
+      "name": "decimals",
+      "stateMutability": "view",
+      "inputs": []
+    },
+    {
+      "name": "mint",
+      "stateMutability": "nonpayable",
+      "inputs": [
+        "account:address",
+        "amount:uint256"
+      ]
+    },
+    {
+      "name": "name",
+      "stateMutability": "view",
+      "inputs": []
+    },
+    {
+      "name": "symbol",
+      "stateMutability": "view",
+      "inputs": []
+    },
+    {
+      "name": "totalSupply",
+      "stateMutability": "view",
+      "inputs": []
+    },
+    {
+      "name": "transfer",
+      "stateMutability": "nonpayable",
+      "inputs": [
+        "recipient:address",
+        "amount:uint256"
+      ]
+    },
+    {
+      "name": "transferFrom",
+      "stateMutability": "nonpayable",
+      "inputs": [
+        "sender:address",
+        "recipient:address",
+        "amount:uint256"
+      ]
+    }
+  ],
+  "capabilities": {
+    "/api/auth": {
+      "reachable": true,
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
+    },
+    "/api/auth/login": {
+      "reachable": true,
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
+    },
+    "/api/auth/register": {
+      "reachable": true,
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
+    },
+    "/api/connection": {
+      "reachable": true,
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
+    },
+    "/api/health": {
+      "reachable": true,
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
+    },
+    "/api/token": {
+      "reachable": true,
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
+    },
+    "/api/token/allowance": {
+      "reachable": true,
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
+    },
+    "/api/token/approve": {
+      "reachable": true,
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
+    },
+    "/api/token/balance": {
+      "reachable": true,
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
+    },
+    "/api/token/burn": {
+      "reachable": true,
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
+    },
+    "/api/token/mint": {
+      "reachable": true,
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
+    },
+    "/api/token/transfer": {
+      "reachable": true,
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
+    },
+    "/api/token/transfer-from": {
+      "reachable": true,
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
+    },
+    "/api/token/transferFrom": {
+      "reachable": true,
+      "status": 204,
+      "allow": "GET,POST,PUT,DELETE"
+    }
+  },
+  "defaultWallet": "THPvaUhoh2Qn2y9THCZML3H815hhFhn5YC"
+}
