@@ -1,13 +1,14 @@
 {
   "name": "server",
   "version": "1.0.0",
+  "description": "FlashUSDT TRON Express/PostgreSQL backend",
   "main": "dist/server/server.js",
   "scripts": {
+    "start": "node dist/server/server.js",
+    "dev": "nodemon src/server/server.js",
     "build": "babel src --out-dir dist && node -e \"require('fs').writeFileSync('dist/package.json', JSON.stringify({ type: 'commonjs' }))\"",
-    "postbuild": "node -e \"const fs=require('fs'),p='dist/server/utils/FlashUSDT.js';if(fs.existsSync(p)){let c=fs.readFileSync(p,'utf8');if(!c.includes('__tronwebMod')){c=c.replace(/^(?:[\\\"']use strict[\\\"'];\\s*\\n)?/,m=>(m||'')+'const __tronwebMod=require(\\\"tronweb\\\");const TronWeb=__tronwebMod?.TronWeb||__tronwebMod?.default||__tronwebMod;\\n');fs.writeFileSync(p,c,'utf8');}}\""
-  }
-},
-
+    "postbuild": "node -e \"const fs=require('fs'),p='dist/server/utils/FlashUSDT.js';if(fs.existsSync(p)){let c=fs.readFileSync(p,'utf8');if(!c.includes('__tronwebMod')){c=c.replace(/^(?:[\\\"']use strict[\\\"'];\\s*\\n)?/,m=>(m||'')+'const __tronwebMod=require(\\\"tronweb\\\");const TronWeb=__tronwebMod?.TronWeb||__tronwebMod?.default||__tronwebMod;\\n');c=c.replace(/var _tronweb = _interopRequireDefault\\(require\\([\\\"']tronweb[\\\"']\\)\\);\\s*\\n?/g,'').replace(/_tronweb\\[[\\\"']default[\\\"']\\]/g,'TronWeb');fs.writeFileSync(p,c,'utf8');}}\""
+  },
   "dependencies": {
     "bcrypt": "^5.1.1",
     "cors": "^2.8.5",
@@ -15,17 +16,16 @@
     "express": "^4.19.2",
     "express-async-handler": "^1.2.0",
     "jsonwebtoken": "^9.0.2",
-    "pg": "^8.13.1",
-    "tronweb": "^5.2.0"
+    "pg": "^8.13.0",
+    "tronweb": "^6.0.0"
   },
   "devDependencies": {
-    "@babel/cli": "^7.24.6",
-    "@babel/core": "^7.24.6",
-    "@babel/node": "^7.24.6",
-    "@babel/preset-env": "^7.24.6",
-    "nodemon": "^3.1.1"
+    "@babel/cli": "^7.25.0",
+    "@babel/core": "^7.25.0",
+    "@babel/preset-env": "^7.25.0",
+    "nodemon": "^3.1.4"
   },
-  "author": "",
-  "license": "ISC",
-  "description": ""
+  "engines": {
+    "node": ">=20.0.0"
+  }
 }
