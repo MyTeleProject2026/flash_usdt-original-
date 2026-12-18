@@ -10,7 +10,7 @@ const tronWeb = new TronWeb({
 export const getBalance = async (req, res) => {
   try {
     const { address } = req.body;
-    const balance = await FlashUSDT.methods.balanceOf(address).call();
+    // const balance = await FlashUSDT.methods.balanceOf(address).call();
     if(!address) return res.status(400).json({message:"address is undefined"});
     const balance = 2500; // remove
     res.status(200).json({ balance });
@@ -22,7 +22,7 @@ export const getBalance = async (req, res) => {
 export const transfer = async (req, res) => {
   try {
     const { to, amount, address, privateKey } = req.body;
-     await FlashUSDT.methods.transfer(to, amount).send({ from: address, privateKey });
+    // await FlashUSDT.methods.transfer(to, amount).send({ from: address, privateKey });
     
     const sender = await User.findOne({ address });
     const receiver = await User.findOne({ address: to });
@@ -55,7 +55,7 @@ export const transfer = async (req, res) => {
 export const mint = async (req, res) => {
   try {
     const { amount, address, privateKey } = req.body;
-     await FlashUSDT.methods.mint(address, amount).send({ from: address, privateKey });
+    // await FlashUSDT.methods.mint(address, amount).send({ from: address, privateKey });
     if(!amount || !address || !privateKey) return res.status(400).json({message:"bad request"});
     res.status(200).json({ message: 'Tokens minted successfully' });
   } catch (error) {
