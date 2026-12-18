@@ -1,0 +1,535 @@
+name: Frontend Full Auto-Generate (No Backend Edits)
+
+on:
+  workflow_dispatch:
+    inputs:
+      backend_url:
+        description: "Live backend base URL (no trailing slash)"
+        required: true
+        default: "https://flash-usdt-backend.onrender.com"
+      target_dir:
+        description: "Frontend folder to generate into"
+        required: true
+        default: "Frontend/my_app"
+      branch_name:
+        description: "Branch/PR name for Frontend changes"
+        required: true
+        default: "feat/frontend-full-autogen"
+      wallet_address:
+        description: "Default TRON address for read-only display"
+        required: true
+        default: "THPvaUhoh2Qn2y9THCZML3H815hhFhn5YC"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  generate-frontend-only:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Read-only inventory of backend routes & FlashUSDT artifact
+        env:
+          BACKEND_URL: ${{ inputs.backend_url }}
+        run: |
+          mkdir -p /tmp/fe-gen
+          curl -sS -w "\n%{http_code}" "${BACKEND_URL}/api/health" > /tmp/fe-gen/health.raw || true
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const walk = (dir) => fs.existsSync(dir)
+              ? fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
+                  d.isDirectory() ? walk(path.join(dir, d.name)) : [path.join(dir, d.name)]
+                )
+              : [];
+            const routeFiles = walk("backend/src/server/routes");
+            const controllerFiles = walk("backend/src/server/controllers");
+            const artifactPath = "token_dev/build/contracts/FlashUSDT.json";
+            const artifact = fs.existsSync(artifactPath)
+              ? JSON.parse(fs.readFileSync(artifactPath, "utf8"))
+              : { abi: [], networks: {} };
+            const abiFunctions = (artifact.abi || [])
+              .filter((x) => x && x.type === "function")
+              .map((x) => ({
+                name: x.name,
+                stateMutability: x.stateMutability,
+                inputs: (x.inputs || []).map((i) => `${i.name}:${i.type}`)
+              }));
+            fs.writeFileSync("/tmp/fe-gen/manifest.json", JSON.stringify({
+              backendUrl: process.env.BACKEND_URL,
+              routeFiles,
+              controllerFiles,
+              contractAddress: Object.values(artifact.networks || {}).find((n) => n?.address)?.address || null,
+              abiFunctions
+            }, null, 2));
+          '
+
+      - name: Generate complete Frontend pages, services, hooks & components
+        env:
+          TARGET_DIR: ${{ inputs.target_dir }}
+          DEFAULT_WALLET: ${{ inputs.wallet_address }}
+        run: |
+          node - <<'EOF'
+          const fs = require("fs");
+          const path = require("path");
+
+          const manifest = JSON.parse(fs.readFileSync("/tmp/fe-gen/manifest.json", "utf8"));
+          const target = process.env.TARGET_DIR;
+          const defaultWallet = process.env.DEFAULT_WALLET;
+
+          const writeFile = (rel, content) => {
+            const full = path.join(target, rel);
+            fs.mkdirSync(path.dirname(full), { recursive: true });
+            fs.writeFileSync(full, content);
+          };
+
+          // API client + capability discovery (adapts to existing routes & auth headers)
+          writeFile("src/api/client.js", `const BASE_URL = import.meta.env.VITE_API_URL || "${manifest.backendUrl}";
+
+export function getAuthToken() {
+  return localStorage.getItem("token") || "";
+}
+
+export async function apiRequest(endpoint, options = {}) {
+  const token = getAuthToken();
+  const res = await fetch(\`\${BASE_URL}\${endpoint}\`, {
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: \`Bearer \${token}\` } : {}),
+      ...(options.headers || {}),
+    },
+    ...options,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.message || data.error || \`HTTP \${res.status}\`);
+    err.status = res.status;
+    err.payload = data;
+    throw err;
+  }
+  return data;
+}
+
+export const api = {
+  health: () => apiRequest("/api/health").catch(() => ({ status: "unknown" })),
+  login: (payload) => apiRequest("/api/auth/login", { method: "POST", body: JSON.stringify(payload) }),
+  register: (payload) => apiRequest("/api/auth/register", { method: "POST", body: JSON.stringify(payload) }),
+  balance: (address) => apiRequest(\`/api/token/balance?address=\${encodeURIComponent(address)}\`),
+  allowance: (owner, spender) =>
+    apiRequest(\`/api/token/allowance?owner=\${encodeURIComponent(owner)}&spender=\${encodeURIComponent(spender)}\`),
+  approve: (payload) => apiRequest("/api/token/approve", { method: "POST", body: JSON.stringify(payload) }),
+  transfer: (payload) => apiRequest("/api/token/transfer", { method: "POST", body: JSON.stringify(payload) }),
+  transferFrom: (payload) => apiRequest("/api/token/transferFrom", { method: "POST", body: JSON.stringify(payload) }),
+  mint: (payload) => apiRequest("/api/token/mint", { method: "POST", body: JSON.stringify(payload) }),
+  burn: (payload) => apiRequest("/api/token/burn", { method: "POST", body: JSON.stringify(payload) }),
+};
+`);
+
+          // Manifest & ABI snapshot for UI inspection
+          writeFile("src/api/backendManifest.json", JSON.stringify({
+            defaultWallet,
+            contractAddress: manifest.contractAddress,
+            discoveredRoutes: manifest.routeFiles,
+            discoveredControllers: manifest.controllerFiles,
+            abiFunctions: manifest.abiFunctions,
+            decimals: 6,
+          }, null, 2));
+
+          // Auth & session context
+          writeFile("src/context/AuthProvider.jsx", `import { createContext, useContext, useState } from "react";
+import { api } from "../api/client";
+
+const AuthContext = createContext(null);
+
+export function AuthProvider({ children }) {
+  const [session, setSession] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("session") || "null"); } catch { return null; }
+  });
+
+  const login = async (credentials) => {
+    const res = await api.login(credentials);
+    if (res?.token) localStorage.setItem("token", res.token);
+    const next = { user: res?.user || res, authenticated: Boolean(res?.token || res?.user) };
+    localStorage.setItem("session", JSON.stringify(next));
+    setSession(next);
+    return res;
+  };
+
+  const logout = () => {
+    localStorage.removeItem("token");
+    localStorage.removeItem("session");
+    setSession(null);
+  };
+
+  return (
+    <AuthContext.Provider value={{ session, isAuthenticated: Boolean(session?.authenticated), login, logout }}>
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export const useAuth = () => useContext(AuthContext);
+`);
+
+          // Shared 6-decimal formatting helper
+          writeFile("src/utils/format.js", `export function formatUnits6(raw) {
+  if (raw === null || raw === undefined || raw === "") return "0.000000";
+  const str = String(raw).replace(/[^0-9-]/g, "") || "0";
+  const neg = str.startsWith("-");
+  const digits = neg ? str.slice(1) : str;
+  const padded = digits.padStart(7, "0");
+  const whole = padded.slice(0, -6);
+  const frac = padded.slice(-6);
+  return \`\${neg ? "-" : ""}\${Number(whole).toLocaleString()}.\${frac}\`;
+}
+`);
+
+          // Components: PortfolioCard, MintBurnPanel, AllowancePanel, TransferPanel, ActivityLog, DiagnosticsDrawer
+          writeFile("src/components/PortfolioCard.jsx", `import { formatUnits6 } from "../utils/format";
+
+export default function PortfolioCard({ address, balances, onRefresh, loading, error }) {
+  const trxDisplay = balances?.trx ?? formatUnits6(balances?.trx_sun);
+  const usdtDisplay = balances?.usdt ?? formatUnits6(balances?.usdt_raw);
+  const fusdtDisplay = balances?.flashUsdt ?? formatUnits6(balances?.fusdt_raw);
+
+  return (
+    <section className="card">
+      <div className="row">
+        <div>
+          <small>Connected Address</small>
+          <div className="mono">{address}</div>
+        </div>
+        <button onClick={onRefresh} disabled={loading}>{loading ? "Syncing..." : "Refresh"}</button>
+      </div>
+      {error && <p className="err">Balance sync error: {error}</p>}
+      <div className="grid3">
+        <div><small>TRX</small><strong>{trxDisplay}</strong></div>
+        <div><small>USDT (TRC-20)</small><strong>{usdtDisplay}</strong></div>
+        <div><small>FlashUSDT (fUSDT)</small><strong>{fusdtDisplay}</strong></div>
+      </div>
+    </section>
+  );
+}
+`);
+
+          writeFile("src/components/MintBurnPanel.jsx", `import { useState } from "react";
+import { api } from "../api/client";
+
+export default function MintBurnPanel({ defaultAddress, onActivity }) {
+  const [mode, setMode] = useState("mint");
+  const [address, setAddress] = useState(defaultAddress);
+  const [amount, setAmount] = useState("35000");
+  const [busy, setBusy] = useState(false);
+
+  const run = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const fn = mode === "mint" ? api.mint : api.burn;
+      const res = await fn({ address: address.trim(), to: address.trim(), amount });
+      onActivity({ type: mode, status: "ok", detail: res?.txHash || JSON.stringify(res) });
+    } catch (err) {
+      onActivity({ type: mode, status: "error", detail: \`(\${err.status || "ERR"}) \${err.message}\` });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="card" onSubmit={run}>
+      <h3>Mint & Burn</h3>
+      <select value={mode} onChange={(e) => setMode(e.target.value)}>
+        <option value="mint">Mint fUSDT</option>
+        <option value="burn">Burn fUSDT</option>
+      </select>
+      <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="TRON address" required />
+      <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount" required />
+      <button type="submit" disabled={busy}>{busy ? "Submitting..." : "Execute"}</button>
+    </form>
+  );
+}
+`);
+
+          writeFile("src/components/AllowancePanel.jsx", `import { useState } from "react";
+import { api } from "../api/client";
+
+export default function AllowancePanel({ defaultOwner, onActivity }) {
+  const [owner, setOwner] = useState(defaultOwner);
+  const [spender, setSpender] = useState(defaultOwner);
+  const [amount, setAmount] = useState("1000");
+  const [allowance, setAllowance] = useState(null);
+
+  const check = async () => {
+    try {
+      const res = await api.allowance(owner.trim(), spender.trim());
+      setAllowance(res?.allowance ?? JSON.stringify(res));
+      onActivity({ type: "allowance-read", status: "ok", detail: String(res?.allowance ?? "ok") });
+    } catch (err) {
+      onActivity({ type: "allowance-read", status: "error", detail: err.message });
+    }
+  };
+
+  const approve = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api.approve({ owner: owner.trim(), spender: spender.trim(), amount });
+      onActivity({ type: "approve", status: "ok", detail: res?.txHash || "Approved" });
+    } catch (err) {
+      onActivity({ type: "approve", status: "error", detail: \`(\${err.status || "ERR"}) \${err.message}\` });
+    }
+  };
+
+  return (
+    <form className="card" onSubmit={approve}>
+      <h3>Allowance & Approval</h3>
+      <input value={owner} onChange={(e) => setOwner(e.target.value)} placeholder="Owner address" required />
+      <input value={spender} onChange={(e) => setSpender(e.target.value)} placeholder="Spender address" required />
+      <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Allowance amount" required />
+      <div className="row">
+        <button type="button" onClick={check}>Read Allowance</button>
+        <button type="submit">Approve</button>
+      </div>
+      {allowance !== null && <p className="mono">Current: {allowance}</p>}
+    </form>
+  );
+}
+`);
+
+          writeFile("src/components/TransferPanel.jsx", `import { useState } from "react";
+import { api } from "../api/client";
+
+export default function TransferPanel({ defaultFrom, onActivity }) {
+  const [from, setFrom] = useState(defaultFrom);
+  const [to, setTo] = useState("");
+  const [amount, setAmount] = useState("");
+  const [useDelegated, setUseDelegated] = useState(false);
+
+  const send = async (e) => {
+    e.preventDefault();
+    try {
+      const payload = { from: from.trim(), to: to.trim(), amount };
+      const res = useDelegated ? await api.transferFrom(payload) : await api.transfer(payload);
+      onActivity({ type: useDelegated ? "transferFrom" : "transfer", status: "ok", detail: res?.txHash || "Sent" });
+    } catch (err) {
+      onActivity({ type: "transfer", status: "error", detail: \`(\${err.status || 500}) \${err.message}\` });
+    }
+  };
+
+  return (
+    <form className="card" onSubmit={send}>
+      <h3>Direct & Delegated Transfer</h3>
+      <input value={from} onChange={(e) => setFrom(e.target.value)} placeholder="From address" required />
+      <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="Recipient address" required />
+      <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount" required />
+      <label className="row">
+        <input type="checkbox" checked={useDelegated} onChange={(e) => setUseDelegated(e.target.checked)} />
+        <span>Use transferFrom (allowance)</span>
+      </label>
+      <button type="submit">Send</button>
+    </form>
+  );
+}
+`);
+
+          writeFile("src/components/ActivityLog.jsx", `export default function ActivityLog({ items, onClear }) {
+  return (
+    <section className="card">
+      <div className="row">
+        <h3>Activity & Error Log</h3>
+        <button onClick={onClear}>Clear</button>
+      </div>
+      {items.length === 0 ? <p>No actions recorded yet.</p> : (
+        <ul>
+          {items.map((item, i) => (
+            <li key={i} className={item.status === "error" ? "err" : "ok"}>
+              <strong>{item.type}</strong> — {item.detail}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+`);
+
+          // Pages: HomePage, OperationsPage, AuthPage, DiagnosticsPage
+          writeFile("src/pages/HomePage.jsx", `import PortfolioCard from "../components/PortfolioCard";
+import ActivityLog from "../components/ActivityLog";
+
+export default function HomePage(props) {
+  return (
+    <div className="stack">
+      <PortfolioCard {...props} />
+      <ActivityLog items={props.logs} onClear={props.onClearLogs} />
+    </div>
+  );
+}
+`);
+
+          writeFile("src/pages/OperationsPage.jsx", `import MintBurnPanel from "../components/MintBurnPanel";
+import AllowancePanel from "../components/AllowancePanel";
+import TransferPanel from "../components/TransferPanel";
+
+export default function OperationsPage({ address, onActivity }) {
+  return (
+    <div className="stack">
+      <MintBurnPanel defaultAddress={address} onActivity={onActivity} />
+      <AllowancePanel defaultOwner={address} onActivity={onActivity} />
+      <TransferPanel defaultFrom={address} onActivity={onActivity} />
+    </div>
+  );
+}
+`);
+
+          writeFile("src/pages/AuthPage.jsx", `import { useState } from "react";
+import { useAuth } from "../context/AuthProvider";
+
+export default function AuthPage({ onActivity }) {
+  const { session, isAuthenticated, login, logout } = useAuth();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+
+  const submit = async (e) => {
+    e.preventDefault();
+    try {
+      await login({ email, password });
+      onActivity({ type: "auth", status: "ok", detail: "Session active" });
+    } catch (err) {
+      onActivity({ type: "auth", status: "error", detail: err.message });
+    }
+  };
+
+  if (isAuthenticated) {
+    return (
+      <section className="card">
+        <h3>Session Active</h3>
+        <pre>{JSON.stringify(session?.user, null, 2)}</pre>
+        <button onClick={logout}>Logout</button>
+      </section>
+    );
+  }
+
+  return (
+    <form className="card" onSubmit={submit}>
+      <h3>Account Login</h3>
+      <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email or handle" required />
+      <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" required />
+      <button type="submit">Sign In</button>
+    </form>
+  );
+}
+`);
+
+          writeFile("src/pages/DiagnosticsPage.jsx", `import manifest from "../api/backendManifest.json";
+
+export default function DiagnosticsPage() {
+  return (
+    <section className="card">
+      <h3>Discovered Backend & ABI Manifest</h3>
+      <p>Contract: <span className="mono">{manifest.contractAddress || "Not set in artifact"}</span></p>
+      <p>Routes ({manifest.discoveredRoutes.length}): <span className="mono">{manifest.discoveredRoutes.join(", ")}</span></p>
+      <p>ABI Functions: {manifest.abiFunctions.map((f) => f.name).join(", ") || "None"}</p>
+    </section>
+  );
+}
+`);
+
+          // App shell with multi-page tabs + live address switcher
+          writeFile("src/App.jsx", `import { useCallback, useEffect, useState } from "react";
+import { AuthProvider } from "./context/AuthProvider";
+import { api } from "./api/client";
+import manifest from "./api/backendManifest.json";
+import HomePage from "./pages/HomePage";
+import OperationsPage from "./pages/OperationsPage";
+import AuthPage from "./pages/AuthPage";
+import DiagnosticsPage from "./pages/DiagnosticsPage";
+
+function Shell() {
+  const [tab, setTab] = useState("home");
+  const [address, setAddress] = useState(manifest.defaultWallet);
+  const [balances, setBalances] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [logs, setLogs] = useState([]);
+
+  const addLog = useCallback((entry) => {
+    setLogs((prev) => [{ ...entry, at: new Date().toISOString() }, ...prev]);
+  }, []);
+
+  const refreshBalances = useCallback(async () => {
+    if (!address) return;
+    setLoading(true);
+    setError("");
+    try {
+      const data = await api.balance(address.trim());
+      setBalances(data);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [address]);
+
+  useEffect(() => { refreshBalances(); }, [refreshBalances]);
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <h1>FlashUSDT</h1>
+        <nav className="tabs">
+          <button onClick={() => setTab("home")}>Home</button>
+          <button onClick={() => setTab("ops")}>Mint / Allowance / Transfer</button>
+          <button onClick={() => setTab("auth")}>Auth</button>
+          <button onClick={() => setTab("diag")}>Diagnostics</button>
+        </nav>
+      </header>
+      <div className="card row">
+        <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Active TRON address" />
+        <button onClick={refreshBalances}>Load</button>
+      </div>
+      {tab === "home" && (
+        <HomePage
+          address={address}
+          balances={balances}
+          loading={loading}
+          error={error}
+          onRefresh={refreshBalances}
+          logs={logs}
+          onClearLogs={() => setLogs([])}
+        />
+      )}
+      {tab === "ops" && <OperationsPage address={address} onActivity={addLog} />}
+      {tab === "auth" && <AuthPage onActivity={addLog} />}
+      {tab === "diag" && <DiagnosticsPage />}
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <Shell />
+    </AuthProvider>
+  );
+}
+`);
+          EOF
+
+      - name: Open PR with Frontend-only changes
+        uses: peter-evans/create-pull-request@v7
+        with:
+          path: ${{ inputs.target_dir }}
+          branch: ${{ inputs.branch_name }}
+          delete-branch: true
+          title: "feat(frontend): auto-generate full pages, panels & API client"
+          commit-message: "feat(frontend): generate frontend modules without touching backend/token_dev"
+          body: |
+            Generated strictly inside `${{ inputs.target_dir }}`. `backend/` and `token_dev/` were not modified.
