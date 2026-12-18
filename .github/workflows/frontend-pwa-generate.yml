@@ -1,4 +1,4 @@
-name: Frontend PWA Auto-Generate (Preserve Existing)
+  name: Frontend PWA Auto-Generate (Preserve Existing)
 
 on:
   workflow_dispatch:
