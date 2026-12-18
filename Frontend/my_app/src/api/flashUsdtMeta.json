@@ -1,0 +1,81 @@
+{
+  "decimals": 6,
+  "contractAddress": null,
+  "functions": [
+    {
+      "name": "allowance",
+      "stateMutability": "view",
+      "inputs": [
+        "owner:address",
+        "spender:address"
+      ]
+    },
+    {
+      "name": "approve",
+      "stateMutability": "nonpayable",
+      "inputs": [
+        "spender:address",
+        "amount:uint256"
+      ]
+    },
+    {
+      "name": "balanceOf",
+      "stateMutability": "view",
+      "inputs": [
+        "account:address"
+      ]
+    },
+    {
+      "name": "burn",
+      "stateMutability": "nonpayable",
+      "inputs": [
+        "amount:uint256"
+      ]
+    },
+    {
+      "name": "decimals",
+      "stateMutability": "view",
+      "inputs": []
+    },
+    {
+      "name": "mint",
+      "stateMutability": "nonpayable",
+      "inputs": [
+        "account:address",
+        "amount:uint256"
+      ]
+    },
+    {
+      "name": "name",
+      "stateMutability": "view",
+      "inputs": []
+    },
+    {
+      "name": "symbol",
+      "stateMutability": "view",
+      "inputs": []
+    },
+    {
+      "name": "totalSupply",
+      "stateMutability": "view",
+      "inputs": []
+    },
+    {
+      "name": "transfer",
+      "stateMutability": "nonpayable",
+      "inputs": [
+        "recipient:address",
+        "amount:uint256"
+      ]
+    },
+    {
+      "name": "transferFrom",
+      "stateMutability": "nonpayable",
+      "inputs": [
+        "sender:address",
+        "recipient:address",
+        "amount:uint256"
+      ]
+    }
+  ]
+}

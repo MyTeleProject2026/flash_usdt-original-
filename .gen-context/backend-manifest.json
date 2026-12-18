@@ -1,0 +1,105 @@
+{
+  "backendUrl": "https://flash-usdt-backend.onrender.com",
+  "routes": [
+    {
+      "file": "backend/src/server/routes/authRoutes.js",
+      "content": "import express from 'express';\nconst router = express.Router();\nimport * as authController from '../controllers/authController.js';\n\nrouter.post('/register', authController.register);\nrouter.post('/login', authController.login);\n\nexport default router;\n"
+    },
+    {
+      "file": "backend/src/server/routes/tokenRoutes.js",
+      "content": "import express from 'express';\nconst router = express.Router();\nimport * as tokenController from '../controllers/tokenController.js';\nimport auth from '../middleware/auth.js';\n\nrouter.get('/balance', auth, tokenController.getBalance);\nrouter.get('/allowance', auth, tokenController.getAllowance);\n\nrouter.post('/transfer', auth, tokenController.transfer);\nrouter.post('/mint', auth, tokenController.mint);\nrouter.post('/burn', auth, tokenController.burn);\nrouter.post('/approve', auth, tokenController.approve);\nrouter.post('/tranferFrom', auth, tokenController.transferFrom);\n\nexport default router;\n"
+    },
+    {
+      "file": "backend/src/server/routes/unifiedConnectionRoutes.js",
+      "content": "import express from \"express\";\nimport fs from \"fs\";\nimport path from \"path\";\nimport * as authController from \"../controllers/authController.js\";\nimport * as tokenController from \"../controllers/tokenController.js\";\nimport User, {\n  findUserById,\n  addUserTransaction,\n  getUserTransactions,\n} from \"../models/User.js\";\nimport {\n  getFlashUSDTContract,\n  FlashUSDTDeploymentMeta,\n} from \"../utils/FlashUSDT.js\";\n\nconst router = express.Router();\n\nconst flashUsdtArtifactPath = path.resolve(\n  process.cwd(),\n  \"token_dev/build/contracts/FlashUSDT.json\"\n);\n\nfunction loadFlashUsdtArtifact() {\n  if (!fs.existsSync(flashUsdtArtifactPath)) return null;\n  try {\n    return JSON.parse(fs.readFileSync(flashUsdtArtifactPath, \"utf8\"));\n  } catch (err) {\n    console.error(\"Failed to load FlashUSDT.json artifact:\", err.message);\n    return null;\n  }\n}\n\nrouter.get(\"/manifest\", async (req, res) => {\n  const artifact = loadFlashUsdtArtifact();\n  const networks = artifact?.networks || {};\n\n  let contractInstance = null;\n  try {\n    contractInstance = await getFlashUSDTContract();\n  } catch (err) {\n    console.error(\"Error resolving FlashUSDT contract for manifest:\", err.message);\n  }\n\n  const forwardedProto = req.get(\"x-forwarded-proto\");\n  const protocol = forwardedProto ? forwardedProto.split(\",\")[0].trim() : req.protocol;\n  const host = req.get(\"host\");\n  const inferredBaseUrl = host ? `${protocol}://${host}` : \"https://flash-usdt-i41s.onrender.com\";\n  const backendBaseUrl = (\n    process.env.BACKEND_URL ||\n    process.env.RENDER_EXTERNAL_URL ||\n    inferredBaseUrl\n  ).replace(/\\/+$/, \"\");\n\n  res.status(200).json({\n    backendBaseUrl,\n    authRoutes: {\n      register: \"/api/auth/register\",\n      login: \"/api/auth/login\",\n    },\n    tokenRoutes: {\n      balance: \"/api/token/balance\",\n      allowance: \"/api/token/allowance\",\n      transfer: \"/api/token/transfer\",\n      mint: \"/api/token/mint\",\n      burn: \"/api/token/burn\",\n      approve: \"/api/token/approve\",\n      transferFrom: \"/api/token/transfer-from\",\n    },\n    contract: {\n      name: artifact?.contractName || \"FlashUSDT\",\n      networks,\n      deploymentMeta: FlashUSDTDeploymentMeta,\n      hasFlashUsdtClient: Boolean(contractInstance),\n    },\n  });\n});\n\nrouter.post(\"/auth/register\", authController.register);\nrouter.post(\"/auth/login\", authController.login);\nrouter.get(\"/token/balance\", tokenController.getBalance);\nrouter.get(\"/token/allowance\", tokenController.getAllowance);\nrouter.post(\"/token/transfer\", tokenController.transfer);\nrouter.post(\"/token/mint\", tokenController.mint);\nrouter.post(\"/token/burn\", tokenController.burn);\nrouter.post(\"/token/approve\", tokenController.approve);\nrouter.post(\"/token/transfer-from\", tokenController.transferFrom);\n\nrouter.get(\"/user/:userId/overview\", async (req, res) => {\n  try {\n    const user = await findUserById(req.params.userId);\n    if (!user) {\n      return res.status(404).json({ message: \"User not found\" });\n    }\n    const transactions = await getUserTransactions(user.id);\n    return res.status(200).json({\n      user: {\n        id: user.id,\n        name: user.name,\n        email: user.email,\n        address: user.address,\n      },\n      transactions,\n    });\n  } catch (error) {\n    return res.status(500).json({ message: error.message });\n  }\n});\n\nrouter.post(\"/user/:userId/transactions\", async (req, res) => {\n  try {\n    const { transactionType, address, amount } = req.body;\n    const saved = await addUserTransaction({\n      userId: req.params.userId,\n      transactionType,\n      address,\n      amount,\n    });\n    return res.status(201).json({ transaction: saved, userExists: Boolean(User) });\n  } catch (error) {\n    return res.status(500).json({ message: error.message });\n  }\n});\n\nexport default router;\n"
+    }
+  ],
+  "controllers": [
+    {
+      "file": "backend/src/server/controllers/authController.js",
+      "content": "import bcrypt from 'bcrypt';\nimport jwt from 'jsonwebtoken';\nimport User from '../models/User.js';\nimport asyncHandler from \"express-async-handler\"\nimport * as tronscan from '../services/tronscan.js';\n\nexport const register = asyncHandler(async (req, res) => {\n  try {\n    const { name, email, password } = req.body;\n    const existingUser = await User.findOne({ email });\n    if (existingUser) {\n      return res.status(400).json({ message: 'User already exists' });\n    }\n\n    const saltRounds = 10;\n    const hashedPassword = await bcrypt.hash(password, saltRounds);\n    // const { address, privateKey } = await tronscan.createAccount();\n    const {address,privateKey} = {address:\"TRkdjnrkjanekjtnsknh\",privateKey:\"sojgosnhrnaenijnsitjhnfkjnhjftnhtjknhktnh\"};\n    const user = new User({ name, email, password: hashedPassword, address, privateKey,transactions:[]});\n    await user.save();\n\n    const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET);\n    res.status(201).json({ token, user: { userId: user._id, address, privateKey } });\n  } catch (error) {\n    res.status(500).json({ message: error.message });\n  }\n});\n\nexport const login = asyncHandler(async (req, res) => {\n  try {\n    const { email, password } = req.body;\n    const user = await User.findOne({ email });\n    if (!user) {\n      return res.status(401).json({ message: 'Invalid email or password' });\n    }\n\n    const isValid = await bcrypt.compare(password, user.password);\n    if (!isValid) {\n      return res.status(401).json({ message: 'Invalid email or password' });\n    }\n\n    const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET);\n    res.status(200).json({ token, user: { userId: user._id, address: user.address, privateKey: user.privateKey } });\n  } catch (error) {\n    res.status(500).json({ message: error.message });\n  }\n});\n"
+    },
+    {
+      "file": "backend/src/server/controllers/tokenController.js",
+      "content": "import TronWeb from 'tronweb';\nimport FlashUSDT from '../utils/FlashUSDT.js';\nimport User from '../models/User.js';\n\nconst tronWeb = new TronWeb({\n  fullHost: 'https://api.trongrid.io',\n  privateKey: process.env.TRON_PRIVATE_KEY\n});\n\nexport const getBalance = async (req, res) => {\n  try {\n    const { address } = req.body;\n    // const balance = await FlashUSDT.methods.balanceOf(address).call();\n    if(!address) return res.status(400).json({message:\"address is undefined\"});\n    const balance = 2500; // remove\n    res.status(200).json({ balance });\n  } catch (error) {\n    res.status(500).json({ message: error.message });\n  }\n};\n\nexport const transfer = async (req, res) => {\n  try {\n    const { to, amount, address, privateKey } = req.body;\n    // await FlashUSDT.methods.transfer(to, amount).send({ from: address, privateKey });\n    \n    const sender = await User.findOne({ address });\n    const receiver = await User.findOne({ address: to });\n\n    if (sender && receiver) {\n      sender.transactions.push({\n        transactionType: 'send',\n        address: to,\n        amount: amount,\n        timestamp: Date.now(),\n      });\n\n      receiver.transactions.push({\n        transactionType: 'receive',\n        address: address,\n        amount: amount,\n        timestamp: Date.now(),\n      });\n\n      await sender.save();\n      await receiver.save();\n    }\n\n    res.status(200).json({ message: 'Token transferred successfully' });\n  } catch (error) {\n    res.status(500).json({ message: error.message });\n  }\n};\n\nexport const mint = async (req, res) => {\n  try {\n    const { amount, address, privateKey } = req.body;\n    // await FlashUSDT.methods.mint(address, amount).send({ from: address, privateKey });\n    if(!amount || !address || !privateKey) return res.status(400).json({message:\"bad request\"});\n    res.status(200).json({ message: 'Tokens minted successfully' });\n  } catch (error) {\n    res.status(500).json({ message: error.message });\n  }\n};\n\nexport const burn = async (req, res) => {\n  try {\n    const { amount, address, privateKey } = req.body;\n    // await FlashUSDT.methods.burn(amount).send({ from: address, privateKey });\n    if(!amount || !address || !privateKey) return res.status(400).json({message:\"bad request\"});\n    res.status(200).json({ message: 'Tokens burned successfully' });\n  } catch (error) {\n    res.status(500).json({ message: error.message });\n  }\n};\n\nexport const getAllowance = async (req, res) => {\n  try {\n    const { owner, spender } = req.query;\n    // const allowance = await FlashUSDT.methods.allowance(owner, spender).call();\n    const allowance = 1000;\n    res.status(200).json({ allowance });\n  } catch (error) {\n    res.status(500).json({ message: error.message });\n  }\n};\n\n// New controller for approve function\nexport const approve = async (req, res) => {\n  try {\n    const { spender, amount, address, privateKey } = req.body;\n    // await FlashUSDT.methods.approve(spender, amount).send({ from: address, privateKey });\n    if(!spender || !amount || !address || !privateKey ) return res.status(400).json({message:\"bad request\"});\n    res.status(200).json({ message: 'Approval set successfully' });\n  } catch (error) {\n    res.status(500).json({ message: error.message });\n  }\n};\n\n// New controller for transferFrom function\nexport const transferFrom = async (req, res) => {\n  try {\n    const { from, to, amount, address, privateKey } = req.body;\n    // await FlashUSDT.methods.transferFrom(from, to, amount).send({ from: address, privateKey });\n\n    const sender = await User.findOne({ address: from });\n    const receiver = await User.findOne({ address: to });\n\n    if (sender && receiver) {\n      sender.transactions.push({\n        transactionType: 'send',\n        address: to,\n        amount: amount,\n        timestamp: Date.now(),\n      });\n\n      receiver.transactions.push({\n        transactionType: 'receive',\n        address: from,\n        amount: amount,\n        timestamp: Date.now(),\n      });\n\n      await sender.save();\n      await re"
+    }
+  ],
+  "contractAddress": null,
+  "abiFunctions": [
+    {
+      "name": "allowance",
+      "stateMutability": "view",
+      "inputs": [
+        "owner:address",
+        "spender:address"
+      ]
+    },
+    {
+      "name": "approve",
+      "stateMutability": "nonpayable",
+      "inputs": [
+        "spender:address",
+        "amount:uint256"
+      ]
+    },
+    {
+      "name": "balanceOf",
+      "stateMutability": "view",
+      "inputs": [
+        "account:address"
+      ]
+    },
+    {
+      "name": "burn",
+      "stateMutability": "nonpayable",
+      "inputs": [
+        "amount:uint256"
+      ]
+    },
+    {
+      "name": "decimals",
+      "stateMutability": "view",
+      "inputs": []
+    },
+    {
+      "name": "mint",
+      "stateMutability": "nonpayable",
+      "inputs": [
+        "account:address",
+        "amount:uint256"
+      ]
+    },
+    {
+      "name": "name",
+      "stateMutability": "view",
+      "inputs": []
+    },
+    {
+      "name": "symbol",
+      "stateMutability": "view",
+      "inputs": []
+    },
+    {
+      "name": "totalSupply",
+      "stateMutability": "view",
+      "inputs": []
+    },
+    {
+      "name": "transfer",
+      "stateMutability": "nonpayable",
+      "inputs": [
+        "recipient:address",
+        "amount:uint256"
+      ]
+    },
+    {
+      "name": "transferFrom",
+      "stateMutability": "nonpayable",
+      "inputs": [
+        "sender:address",
+        "recipient:address",
+        "amount:uint256"
+      ]
+    }
+  ]
+}
