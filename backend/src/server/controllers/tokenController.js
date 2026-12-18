@@ -7,9 +7,29 @@ const tronWeb = new TronWeb({
   privateKey: process.env.TRON_PRIVATE_KEY
 });
 
+export const getBalance = async (req, res) => {
+  try {
+    const address = (req.body?.address || req.query?.address || '').trim();
+    if (!address) {
+      return res.status(400).json({ message: 'address is undefined' });
+    }
+    if (!FlashUSDT) {
+      return res.status(503).json({ message: 'FlashUSDT contract is not initialized' });
+    }
+    const rawBalance = await FlashUSDT.methods.balanceOf(address).call();
+    const balance = rawBalance?.toString?.() ?? String(rawBalance);
+    res.status(200).json({ balance });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 export const getAllowance = async (req, res) => {
   try {
     const { owner, spender } = req.query;
+    if (!FlashUSDT) {
+      return res.status(503).json({ message: 'FlashUSDT contract is not initialized' });
+    }
     const rawAllowance = await FlashUSDT.methods.allowance(owner, spender).call();
     const allowance = rawAllowance?.toString?.() ?? String(rawAllowance);
     res.status(200).json({ allowance });
@@ -55,7 +75,7 @@ export const mint = async (req, res) => {
   try {
     const { amount, address, privateKey } = req.body;
     // await FlashUSDT.methods.mint(address, amount).send({ from: address, privateKey });
-    if (!amount || !address || !privateKey) return res.status(400).json({ message: "bad request" });
+    if (!amount || !address || !privateKey) return res.status(400).json({ message: 'bad request' });
     res.status(200).json({ message: 'Tokens minted successfully' });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -65,8 +85,11 @@ export const mint = async (req, res) => {
 export const burn = async (req, res) => {
   try {
     const { amount, address, privateKey } = req.body;
+    if (!amount || !address || !privateKey) return res.status(400).json({ message: 'bad request' });
+    if (!FlashUSDT) {
+      return res.status(503).json({ message: 'FlashUSDT contract is not initialized' });
+    }
     await FlashUSDT.methods.burn(amount).send({ from: address, privateKey });
-    if (!amount || !address || !privateKey) return res.status(400).json({ message: "bad request" });
     res.status(200).json({ message: 'Tokens burned successfully' });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -77,8 +100,11 @@ export const burn = async (req, res) => {
 export const approve = async (req, res) => {
   try {
     const { spender, amount, address, privateKey } = req.body;
+    if (!spender || !amount || !address || !privateKey) return res.status(400).json({ message: 'bad request' });
+    if (!FlashUSDT) {
+      return res.status(503).json({ message: 'FlashUSDT contract is not initialized' });
+    }
     await FlashUSDT.methods.approve(spender, amount).send({ from: address, privateKey });
-    if (!spender || !amount || !address || !privateKey) return res.status(400).json({ message: "bad request" });
     res.status(200).json({ message: 'Approval set successfully' });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -89,6 +115,9 @@ export const approve = async (req, res) => {
 export const transferFrom = async (req, res) => {
   try {
     const { from, to, amount, address, privateKey } = req.body;
+    if (!FlashUSDT) {
+      return res.status(503).json({ message: 'FlashUSDT contract is not initialized' });
+    }
     await FlashUSDT.methods.transferFrom(from, to, amount).send({ from: address, privateKey });
 
     const sender = await User.findOne({ address: from });
