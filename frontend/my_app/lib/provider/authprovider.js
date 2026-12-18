@@ -7,6 +7,31 @@ const KEYS = {
   privateKey: "privateKey",
 };
 
+export function normalizeBase58Address(raw) {
+  if (!raw) return "";
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return "";
+    if (trimmed.startsWith("{")) {
+      try {
+        return normalizeBase58Address(JSON.parse(trimmed));
+      } catch {
+        return trimmed;
+      }
+    }
+    return trimmed;
+  }
+  if (typeof raw === "object") {
+    if (typeof raw.base58 === "string" && raw.base58.trim()) {
+      return raw.base58.trim();
+    }
+    if (typeof raw.address === "string" && raw.address.trim()) {
+      return normalizeBase58Address(raw.address);
+    }
+  }
+  return "";
+}
+
 class AuthProvider {
   constructor() {
     this.token = "";
@@ -22,8 +47,11 @@ class AuthProvider {
   loadSavedSession() {
     this.token = localStorage.getItem(KEYS.token) || "";
     this.userId = localStorage.getItem(KEYS.userId) || "";
-    this.address = localStorage.getItem(KEYS.address) || "";
-    this.privateKey = localStorage.getItem(KEYS.privateKey) || "";
+    this.address = normalizeBase58Address(localStorage.getItem(KEYS.address) || "");
+    if (this.address) {
+      localStorage.setItem(KEYS.address, this.address);
+    }
+    this.privateKey = (localStorage.getItem(KEYS.privateKey) || "").trim();
     this._emit("auth:updated", this.snapshot());
     return this.snapshot();
   }
@@ -39,13 +67,21 @@ class AuthProvider {
   }
 
   setWalletInfo({ address, privateKey } = {}) {
-    if (typeof address === "string") {
-      this.address = address.trim();
-      localStorage.setItem(KEYS.address, this.address);
+    if (address !== undefined) {
+      this.address = normalizeBase58Address(address);
+      if (this.address) {
+        localStorage.setItem(KEYS.address, this.address);
+      } else {
+        localStorage.removeItem(KEYS.address);
+      }
     }
     if (typeof privateKey === "string") {
       this.privateKey = privateKey.trim();
-      localStorage.setItem(KEYS.privateKey, this.privateKey);
+      if (this.privateKey) {
+        localStorage.setItem(KEYS.privateKey, this.privateKey);
+      } else {
+        localStorage.removeItem(KEYS.privateKey);
+      }
     }
     this._emit("auth:updated", this.snapshot());
   }
@@ -59,6 +95,31 @@ class AuthProvider {
       email: this.email,
       isLoading: this.isLoading,
     };
+  }
+
+  _applyAuthResponse(data = {}, { preserveExisting = true } = {}) {
+    const user = data.user || {};
+    const nextToken = data.token || (preserveExisting ? this.token : "");
+    const nextUserId =
+      user.userId || user._id || user.id || (preserveExisting ? this.userId : "");
+    const nextAddress = normalizeBase58Address(
+      user.address || data.address || (preserveExisting ? this.address : "")
+    );
+    const nextPrivateKey = (
+      user.privateKey ||
+      data.privateKey ||
+      (preserveExisting ? this.privateKey : "")
+    ).trim();
+
+    this.token = nextToken;
+    this.userId = nextUserId;
+    this.address = nextAddress;
+    this.privateKey = nextPrivateKey;
+
+    if (this.token) localStorage.setItem(KEYS.token, this.token);
+    if (this.userId) localStorage.setItem(KEYS.userId, this.userId);
+    if (this.address) localStorage.setItem(KEYS.address, this.address);
+    if (this.privateKey) localStorage.setItem(KEYS.privateKey, this.privateKey);
   }
 
   async register(name, email, password) {
@@ -77,17 +138,7 @@ class AuthProvider {
       }
 
       const data = typeof res.data === "object" && res.data ? res.data : {};
-      const user = data.user || {};
-
-      this.token = data.token || "";
-      this.userId = user.userId || user._id || user.id || "";
-      this.address = user.address || data.address || this.address;
-      this.privateKey = user.privateKey || data.privateKey || this.privateKey;
-
-      if (this.token) localStorage.setItem(KEYS.token, this.token);
-      if (this.userId) localStorage.setItem(KEYS.userId, this.userId);
-      if (this.address) localStorage.setItem(KEYS.address, this.address);
-      if (this.privateKey) localStorage.setItem(KEYS.privateKey, this.privateKey);
+      this._applyAuthResponse(data, { preserveExisting: true });
 
       this._emit("auth:changed", this.snapshot());
       return res;
@@ -112,17 +163,7 @@ class AuthProvider {
       }
 
       const data = typeof res.data === "object" && res.data ? res.data : {};
-      const user = data.user || {};
-
-      this.token = data.token || this.token;
-      this.userId = user.userId || user._id || user.id || this.userId;
-      this.address = user.address || data.address || this.address;
-      this.privateKey = user.privateKey || data.privateKey || this.privateKey;
-
-      if (this.token) localStorage.setItem(KEYS.token, this.token);
-      if (this.userId) localStorage.setItem(KEYS.userId, this.userId);
-      if (this.address) localStorage.setItem(KEYS.address, this.address);
-      if (this.privateKey) localStorage.setItem(KEYS.privateKey, this.privateKey);
+      this._applyAuthResponse(data, { preserveExisting: true });
 
       this._emit("auth:changed", this.snapshot());
       return res;
