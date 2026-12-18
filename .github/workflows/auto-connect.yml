@@ -1,3 +1,51 @@
-git add .github/workflows/auto-connect.yml
-git commit -m "Add auto-connect workflow"
-git push origin main
+name: Auto-Connect Existing Sources
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  bootstrap-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Inventory existing source files and generate manifest
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const roots = ["backend", "token_dev"].filter(d => fs.existsSync(d));
+            const files = [];
+            function walk(dir) {
+              for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                if (entry.name === "node_modules" || entry.name === "dist" || entry.name === ".git") continue;
+                const full = path.join(dir, entry.name);
+                if (entry.isDirectory()) walk(full);
+                else files.push(full.replace(/\\/g, "/"));
+              }
+            }
+            roots.forEach(walk);
+            fs.mkdirSync("backend/src/generated", { recursive: true });
+            fs.writeFileSync(
+              "backend/src/generated/manifest.json",
+              JSON.stringify({ generatedAt: new Date().toISOString(), count: files.length, files }, null, 2)
+            );
+            console.log(`Indexed ${files.length} files across:`, roots.join(", "));
+          '
+
+      - name: Install backend dependencies
+        run: npm --prefix backend install --include=dev
+
+      - name: Build backend
+        run: npm --prefix backend run build
