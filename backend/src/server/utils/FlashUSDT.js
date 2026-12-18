@@ -1,46 +1,40 @@
-import bcrypt from 'bcrypt';
-import jwt from 'jsonwebtoken';
-import User from '../models/User.js';
-import asyncHandler from "express-async-handler"
-import * as tronscan from '../services/tronscan.js';
+import fs from 'fs';
+import path from 'path';
+import { createRequire } from 'module';
+import TronWeb from 'tronweb';
 
-export const register = asyncHandler(async (req, res) => {
-  try {
-    const { name, email, password } = req.body;
-    const existingUser = await User.findOne({ email });
-    if (existingUser) {
-      return res.status(400).json({ message: 'User already exists' });
+const require = createRequire(import.meta.url);
+
+const fullHost = process.env.TRON_FULL_HOST || 'https://api.trongrid.io';
+const contractAddress =
+  process.env.FLASH_USDT_CONTRACT_ADDRESS || process.env.TRON_CONTRACT_ADDRESS || '';
+const privateKey = process.env.TRON_PRIVATE_KEY || undefined;
+
+const candidateAbiPaths = [
+  path.resolve(process.cwd(), 'token_dev/build/contracts/FlashUSDT.json'),
+  path.resolve(process.cwd(), '../token_dev/build/contracts/FlashUSDT.json'),
+];
+
+function loadAbi() {
+  for (const abiPath of candidateAbiPaths) {
+    if (fs.existsSync(abiPath)) {
+      const artifact = require(abiPath);
+      if (Array.isArray(artifact?.abi)) return artifact.abi;
     }
-
-    const saltRounds = 10;
-    const hashedPassword = await bcrypt.hash(password, saltRounds);
-    const { address, privateKey } = await tronscan.createAccount();
-    const user = new User({ name, email, password: hashedPassword, address, privateKey,transactions:[]});
-    await user.save();
-
-    const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET);
-    res.status(201).json({ token, user: { userId: user._id, address, privateKey } });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
   }
-});
+  return null;
+}
 
-export const login = asyncHandler(async (req, res) => {
-  try {
-    const { email, password } = req.body;
-    const user = await User.findOne({ email });
-    if (!user) {
-      return res.status(401).json({ message: 'Invalid email or password' });
-    }
+const abi = loadAbi();
 
-    const isValid = await bcrypt.compare(password, user.password);
-    if (!isValid) {
-      return res.status(401).json({ message: 'Invalid email or password' });
-    }
+let FlashUSDT = null;
 
-    const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET);
-    res.status(200).json({ token, user: { userId: user._id, address: user.address, privateKey: user.privateKey } });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-});
+if (abi && contractAddress) {
+  const tronWeb = new TronWeb({
+    fullHost,
+    ...(privateKey ? { privateKey } : {}),
+  });
+  FlashUSDT = tronWeb.contract(abi, contractAddress);
+}
+
+export default FlashUSDT;
