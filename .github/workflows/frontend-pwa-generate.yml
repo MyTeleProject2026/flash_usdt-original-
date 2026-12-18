@@ -1,4 +1,4 @@
-name: Frontend Auto-Analyze & UI Generator
+name: Frontend E2E Analyzer & PWA Generator
 
 on:
   workflow_dispatch:
@@ -8,15 +8,15 @@ on:
         required: true
         default: "https://flash-usdt-i41s.onrender.com"
       target_dir:
-        description: "Frontend directory to extend"
+        description: "Frontend directory to generate & wire"
         required: true
         default: "Frontend/my_app"
       wallet_address:
-        description: "Default TRON address"
+        description: "Default TRON Mainnet address"
         required: true
         default: "THPvaUhoh2Qn2y9THCZML3H815hhFhn5YC"
       overwrite_ui:
-        description: "true to replace generated UI screens/tabs/forms; false to keep existing"
+        description: "Overwrite generated frontend UI/bridge files (true/false)"
         required: false
         default: "true"
 
@@ -24,11 +24,11 @@ permissions:
   contents: write
 
 concurrency:
-  group: frontend-ui-gen-${{ github.ref }}
+  group: frontend-e2e-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  generate-ui:
+  build-and-sync-frontend:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -39,52 +39,42 @@ jobs:
         with:
           node-version: "24"
 
-      - name: Analyze backend/ABI (read-only) & generate UI screens
+      - name: Read-only scan of backend & token_dev + generate full Frontend/my_app
         env:
           BACKEND_URL: ${{ inputs.backend_url }}
           TARGET_DIR: ${{ inputs.target_dir }}
           DEFAULT_WALLET: ${{ inputs.wallet_address }}
           OVERWRITE_UI: ${{ inputs.overwrite_ui }}
+          GITHUB_SHA: ${{ github.sha }}
         run: |
           node - <<'EOF'
           const fs = require("fs");
           const path = require("path");
 
           const baseUrl = String(process.env.BACKEND_URL || "").replace(/\/+$/, "");
-          const targetDir = process.env.TARGET_DIR;
-          const forceUi = String(process.env.OVERWRITE_UI).toLowerCase() === "true";
+          const targetDir = process.env.TARGET_DIR || "Frontend/my_app";
+          const defaultWallet = process.env.DEFAULT_WALLET || "THPvaUhoh2Qn2y9THCZML3H815hhFhn5YC";
+          const forceUi = String(process.env.OVERWRITE_UI || "true").toLowerCase() === "true";
 
-          const walk = (d) => !fs.existsSync(d) ? [] : fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => {
-            if (["node_modules", "dist", ".git"].includes(e.name)) return [];
-            const p = path.join(d, e.name);
-            return e.isDirectory() ? walk(p) : [p];
-          });
+          const SKIP_DIRS = new Set(["node_modules", "dist", "build", ".git", "coverage"]);
+          const CODE_EXTS = new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx"]);
 
-          const backendFiles = walk("backend/src");
-          const tokenDevFiles = walk("token_dev");
-          const routes = new Set([
-            "/api/health", "/api/token/balance", "/api/token/allowance",
-            "/api/token/approve", "/api/token/transfer", "/api/token/transferFrom",
-            "/api/token/mint", "/api/token/burn", "/api/auth/login"
-          ]);
-
-          for (const f of backendFiles) {
-            if (!/\.(js|ts|mjs|cjs)$/i.test(f)) continue;
-            const txt = fs.readFileSync(f, "utf8");
-            for (const m of txt.matchAll(/['"`](\/api\/[a-zA-Z0-9_/:.-]+)['"`]/g)) routes.add(m[1]);
-          }
-
-          let contractName = "FlashUSDT", contractAddress = null, abiFunctions = [];
-          const artifact = "token_dev/build/contracts/FlashUSDT.json";
-          if (fs.existsSync(artifact)) {
-            try {
-              const j = JSON.parse(fs.readFileSync(artifact, "utf8"));
-              contractName = j.contractName || contractName;
-              const net = Object.values(j.networks || {}).find((n) => n && n.address);
-              if (net?.address) contractAddress = net.address;
-              abiFunctions = (j.abi || []).filter((x) => x.type === "function").map((x) => x.name);
-            } catch (_) {}
-          }
+          const walk = (root) => {
+            if (!fs.existsSync(root)) return [];
+            const out = [], stack = [root];
+            while (stack.length) {
+              const cur = stack.pop();
+              let entries = [];
+              try { entries = fs.readdirSync(cur, { withFileTypes: true }); } catch (_) { continue; }
+              for (const e of entries) {
+                if (SKIP_DIRS.has(e.name)) continue;
+                const p = path.join(cur, e.name);
+                if (e.isDirectory()) stack.push(p);
+                else if (e.isFile()) out.push(p.replace(/\\/g, "/"));
+              }
+            }
+            return out.sort();
+          };
 
           const writeFile = (rel, body, force = false) => {
             const full = path.join(targetDir, rel);
@@ -94,100 +84,270 @@ jobs:
             return true;
           };
 
+          // 1. Read-only backend scan
+          const backendFiles = walk("backend/src");
+          const modules = [];
+          const routeMap = new Map();
+          const routeRe = /(?:router|app)\.(get|post|put|patch|delete|options|all|use)\s*\(\s*(['"`])(\/[^'"`\s)]*)\2/gi;
+          const esImpRe = /import\s+(?:([\s\S]*?)\s+from\s+)?['"]([^'"]+)['"]/g;
+          const reqRe = /(?:const|let|var)\s+([\s\S]*?)\s*=\s*require\(\s*['"]([^'"]+)['"]\s*\)/g;
+          const expRe = /export\s+(?:async\s+)?(?:function|const|class)\s+([A-Za-z0-9_$]+)/g;
+          const cjsExpRe = /(?:module\.exports|exports)\.([A-Za-z0-9_$]+)?\s*=/g;
+
+          for (const f of backendFiles) {
+            if (!CODE_EXTS.has(path.extname(f).toLowerCase())) continue;
+            let txt = "";
+            try { txt = fs.readFileSync(f, "utf8"); } catch (_) { continue; }
+            const imports = [];
+            for (const m of txt.matchAll(esImpRe)) imports.push({ kind: "esm", specifier: m[2], bindings: (m[1] || "").replace(/\s+/g, " ").trim() });
+            for (const m of txt.matchAll(reqRe)) imports.push({ kind: "cjs", specifier: m[2], bindings: (m[1] || "").replace(/\s+/g, " ").trim() });
+            const exportsFound = new Set();
+            for (const m of txt.matchAll(expRe)) exportsFound.add(m[1]);
+            for (const m of txt.matchAll(cjsExpRe)) exportsFound.add(m[1] || "default");
+            const fileRoutes = [];
+            for (const m of txt.matchAll(routeRe)) {
+              const method = m[1].toUpperCase(), routePath = m[3];
+              fileRoutes.push({ method, path: routePath, file: f });
+              const key = `${method} ${routePath}`;
+              if (!routeMap.has(key)) {
+                routeMap.set(key, { method, path: routePath, files: [f], requiresAuth: /auth|verifyToken|requireAuth|jwt/i.test(txt) });
+              } else if (!routeMap.get(key).files.includes(f)) {
+                routeMap.get(key).files.push(f);
+              }
+            }
+            modules.push({ file: f, imports, exports: Array.from(exportsFound).sort(), routes: fileRoutes });
+          }
+
+          const defaults = [
+            ["GET", "/api/health"], ["GET", "/api/token/balance"], ["GET", "/api/token/allowance"],
+            ["POST", "/api/token/approve"], ["POST", "/api/token/transfer"], ["POST", "/api/token/transferFrom"],
+            ["POST", "/api/token/mint"], ["POST", "/api/token/burn"], ["POST", "/api/auth/login"]
+          ];
+          for (const [method, p] of defaults) {
+            const k = `${method} ${p}`;
+            if (!routeMap.has(k)) routeMap.set(k, { method, path: p, files: ["default-spec"], requiresAuth: p.includes("token/") && method !== "GET" });
+          }
+          const routes = Array.from(routeMap.values()).sort((a, b) => `${a.path} ${a.method}`.localeCompare(`${b.path} ${b.method}`));
+
+          // 2. Read-only token_dev scan
+          const tokenDevFiles = walk("token_dev");
+          const contracts = [], solidityFiles = [];
+          const normParams = (ps = []) => ps.map((p, i) => ({
+            name: p.name || `arg${i}`, type: p.type || "", internalType: p.internalType || p.type || "",
+            indexed: Boolean(p.indexed), components: Array.isArray(p.components) ? normParams(p.components) : undefined
+          }));
+          for (const f of tokenDevFiles) {
+            const ext = path.extname(f).toLowerCase();
+            let raw = "";
+            try { raw = fs.readFileSync(f, "utf8"); } catch (_) { continue; }
+            if (ext === ".sol") {
+              solidityFiles.push({ file: f, declarations: Array.from(raw.matchAll(/\b(?:contract|interface|library)\s+([A-Za-z0-9_]+)/g)).map((m) => m[1]) });
+              continue;
+            }
+            if (ext !== ".json") continue;
+            let j = null;
+            try { j = JSON.parse(raw); } catch (_) { continue; }
+            if (j && Array.isArray(j.abi)) {
+              const abi = j.abi.map((e) => ({
+                type: e.type || "function", name: e.name || "", stateMutability: e.stateMutability || "",
+                anonymous: Boolean(e.anonymous), inputs: normParams(e.inputs), outputs: normParams(e.outputs),
+                signature: `${e.name || e.type}(${(e.inputs || []).map((i) => i.type).join(",")})`
+              }));
+              const networks = Object.fromEntries(Object.entries(j.networks || {}).filter(([, v]) => v && v.address).map(([k, v]) => [k, v.address]));
+              contracts.push({
+                file: f, contractName: j.contractName || path.basename(f, ".json"), compiler: j.compiler?.version || null,
+                networks, functions: abi.filter((x) => x.type === "function"), events: abi.filter((x) => x.type === "event"),
+                errors: abi.filter((x) => x.type === "error"), abi
+              });
+            }
+          }
+
           (async () => {
             const capabilities = {};
-            for (const ep of Array.from(routes).sort()) {
+            for (const r of routes) {
               const ac = new AbortController();
-              const t = setTimeout(() => ac.abort(), 7000);
+              const t = setTimeout(() => ac.abort(), 6000);
               try {
-                const r = await fetch(`${baseUrl}${ep}`, { method: "OPTIONS", signal: ac.signal });
-                capabilities[ep] = { reachable: true, status: r.status, allow: r.headers.get("allow") || r.headers.get("access-control-allow-methods") || "" };
+                const res = await fetch(`${baseUrl}${r.path}`, { method: "OPTIONS", signal: ac.signal });
+                capabilities[`${r.method} ${r.path}`] = { reachable: true, status: res.status, allow: res.headers.get("allow") || res.headers.get("access-control-allow-methods") || "" };
               } catch (e) {
-                capabilities[ep] = { reachable: false, status: 0, error: e.name === "AbortError" ? "timeout" : e.message };
+                capabilities[`${r.method} ${r.path}`] = { reachable: false, status: 0, error: e.name === "AbortError" ? "timeout" : e.message };
               } finally { clearTimeout(t); }
             }
 
-            const manifest = {
+            const catalog = {
               generatedAt: new Date().toISOString(),
+              commitSha: process.env.GITHUB_SHA || "",
               backendUrl: baseUrl,
-              defaultWallet: process.env.DEFAULT_WALLET,
-              contractName,
-              contractAddress,
-              decimals: 6,
-              counts: { backend: backendFiles.length, tokenDev: tokenDevFiles.length },
-              routes: Array.from(routes).sort(),
-              abiFunctions,
+              defaultWallet,
+              readOnlySources: { backendDir: "backend/src", tokenDevDir: "token_dev", backendFileCount: backendFiles.length, tokenDevFileCount: tokenDevFiles.length },
+              backend: { modules, routes },
+              tokenDev: { contracts, solidityFiles },
               capabilities
             };
-            writeFile("src/archive/analysisManifest.json", JSON.stringify(manifest, null, 2), true);
+            writeFile("src/archive/archiveCatalog.json", JSON.stringify(catalog, null, 2), true);
+            writeFile("src/archive/analysisManifest.json", JSON.stringify({
+              generatedAt: catalog.generatedAt, backendUrl: baseUrl, defaultWallet,
+              contractName: contracts[0]?.contractName || "FlashUSDT",
+              contractAddress: Object.values(contracts[0]?.networks || {})[0] || null,
+              decimals: 6, routes: routes.map((r) => r.path), capabilities
+            }, null, 2), true);
+
+            const pkgJson = {
+              name: "flash-usdt-frontend",
+              private: true,
+              version: "1.0.0",
+              type: "module",
+              scripts: { dev: "vite", build: "vite build", preview: "vite preview" },
+              dependencies: { react: "^18.3.1", "react-dom": "^18.3.1" },
+              devDependencies: { "@vitejs/plugin-react": "^4.3.4", vite: "^5.4.21" }
+            };
+            writeFile("package.json", JSON.stringify(pkgJson, null, 2), false);
+
+            writeFile("index.html", `<!doctype html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><link rel="manifest" href="/manifest.webmanifest"/><meta name="theme-color" content="#4c1d95"/><title>FlashUSDT Console</title></head><body><div id="root"></div><script type="module" src="/src/main.jsx"></script></body></html>\n`, false);
+            writeFile("vite.config.js", `import { defineConfig } from "vite";\nimport react from "@vitejs/plugin-react";\nexport default defineConfig({ plugins: [react()], build: { outDir: "dist", emptyOutDir: true } });\n`, false);
+            writeFile("public/manifest.webmanifest", JSON.stringify({ name: "FlashUSDT Console", short_name: "FlashUSDT", start_url: "/", display: "standalone", background_color: "#0b0818", theme_color: "#4c1d95", icons: [] }, null, 2), false);
+            writeFile("public/sw.js", `const C="flash-pwa-v1";self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(["/","/index.html","/manifest.webmanifest"])).catch(()=>{}));self.skipWaiting();});self.addEventListener("fetch",e=>{if(e.request.method!=="GET")return;const u=new URL(e.request.url);if(u.origin!==location.origin)return;e.respondWith(caches.match(e.request).then(h=>h||fetch(e.request)));});\n`, false);
 
             const apiClient = [
-              `import m from "../archive/analysisManifest.json";`,
+              `import m from "../archive/archiveCatalog.json";`,
               `export const BASE_URL = (import.meta.env?.VITE_API_URL || m.backendUrl || "").replace(/\\/+$/, "");`,
               `export const getToken = () => (typeof localStorage !== "undefined" ? localStorage.getItem("token") || "" : "");`,
               `export async function callApi(route, { method = "GET", query = null, body = null } = {}) {`,
               `  const qs = query ? "?" + new URLSearchParams(query).toString() : "";`,
               `  const t = getToken();`,
-              `  const h = { ...(body ? { "Content-Type": "application/json" } : {}), ...(t ? { Authorization: "Bearer " + t } : {}) };`,
-              `  const res = await fetch(BASE_URL + route + qs, { method, headers: h, ...(body ? { body: JSON.stringify(body) } : {}) });`,
+              `  const headers = { ...(body ? { "Content-Type": "application/json" } : {}), ...(t ? { Authorization: "Bearer " + t } : {}) };`,
+              `  const res = await fetch(BASE_URL + route + qs, { method, headers, ...(body ? { body: JSON.stringify(body) } : {}) });`,
               `  const data = await res.json().catch(() => ({}));`,
               `  return { ok: res.ok, status: res.status, data };`,
               `}`
             ].join("\n");
 
-            const txScreen = [
-              `import { useState } from "react";`,
-              `import { callApi } from "../services/apiClient";`,
-              `export default function TransactionsScreen({ wallet, onResult }) {`,
-              `  const [to, setTo] = useState(wallet); const [owner, setOwner] = useState(wallet); const [spender, setSpender] = useState(wallet);`,
-              `  const [amount, setAmount] = useState("10"); const [action, setAction] = useState("transfer");`,
-              `  const run = async (e) => { e.preventDefault();`,
-              `    const map = {`,
-              `      transfer: ["/api/token/transfer", "POST", { to, amount }],`,
-              `      approve: ["/api/token/approve", "POST", { spender, amount }],`,
-              `      transferFrom: ["/api/token/transferFrom", "POST", { from: owner, to, amount }],`,
-              `      mint: ["/api/token/mint", "POST", { to, amount }],`,
-              `      burn: ["/api/token/burn", "POST", { amount }],`,
-              `      allowance: ["/api/token/allowance", "GET", null, { owner, spender }]`,
-              `    };`,
-              `    const [route, method, body, query] = map[action];`,
-              `    const out = await callApi(route, { method, body, query }); onResult(out);`,
-              `  };`,
-              `  return (<form onSubmit={run} className="card stack"><h2>Token Transactions & Allowances</h2>`,
-              `    <div className="row">{["transfer","approve","transferFrom","mint","burn","allowance"].map(k => <button key={k} type="button" className={action===k?"active":""} onClick={()=>setAction(k)}>{k}</button>)}</div>`,
-              `    {(action==="transferFrom"||action==="allowance") && <input value={owner} onChange={e=>setOwner(e.target.value)} placeholder="Owner address" />}`,
-              `    {action!=="burn" && action!=="allowance" && <input value={to} onChange={e=>setTo(e.target.value)} placeholder="Recipient address" />}`,
-              `    {action==="approve"||action==="allowance" ? <input value={spender} onChange={e=>setSpender(e.target.value)} placeholder="Spender address" /> : null}`,
-              `    {action!=="allowance" && <input value={amount} onChange={e=>setAmount(e.target.value)} placeholder="Amount" />}`,
-              `    <button type="submit">Execute {action}</button></form>);`,
+            const catalogBridge = [
+              `import catalog from "../archive/archiveCatalog.json";`,
+              `import { callApi, BASE_URL, getToken } from "./apiClient";`,
+              `export function getCatalogSummary() {`,
+              `  return { generatedAt: catalog?.generatedAt || "", commitSha: catalog?.commitSha || "", backendUrl: BASE_URL || catalog?.backendUrl || "", defaultWallet: catalog?.defaultWallet || "", readOnlySources: catalog?.readOnlySources || {}, routes: catalog?.backend?.routes || [], modules: catalog?.backend?.modules || [], contracts: catalog?.tokenDev?.contracts || [], solidityFiles: catalog?.tokenDev?.solidityFiles || [], capabilities: catalog?.capabilities || {} };`,
+              `}`,
+              `export function inferRouteFields(route) {`,
+              `  const p = (route?.path || "").toLowerCase(), method = (route?.method || "GET").toUpperCase(), fields = [];`,
+              `  for (const m of (route?.path || "").matchAll(/:([A-Za-z0-9_]+)/g)) fields.push({ name: m[1], placeholder: "path param", required: true });`,
+              `  if (p.includes("balance")) fields.push({ name: "address", placeholder: "TRON address", required: true });`,
+              `  else if (p.includes("allowance")) { fields.push({ name: "owner", placeholder: "Owner", required: true }); fields.push({ name: "spender", placeholder: "Spender", required: true }); }`,
+              `  else if (p.includes("approve")) { fields.push({ name: "spender", placeholder: "Spender", required: true }); fields.push({ name: "amount", placeholder: "Amount", required: true }); }`,
+              `  else if (p.includes("transferfrom")) { fields.push({ name: "from", placeholder: "From", required: true }); fields.push({ name: "to", placeholder: "To", required: true }); fields.push({ name: "amount", placeholder: "Amount", required: true }); }`,
+              `  else if (p.includes("transfer") || p.includes("mint")) { fields.push({ name: "to", placeholder: "Recipient", required: true }); fields.push({ name: "amount", placeholder: "Amount", required: true }); }`,
+              `  else if (p.includes("burn")) fields.push({ name: "amount", placeholder: "Amount", required: true });`,
+              `  else if (p.includes("login") || p.includes("auth")) { fields.push({ name: "email", placeholder: "Email", required: false }); fields.push({ name: "password", placeholder: "Password", required: false }); }`,
+              `  else if (method !== "GET") fields.push({ name: "payloadJson", placeholder: '{"key":"value"}', required: false });`,
+              `  return fields;`,
+              `}`,
+              `export async function executeCatalogRoute(route, values = {}, authTokenOverride = "") {`,
+              `  const method = (route?.method || "GET").toUpperCase();`,
+              `  let resolvedPath = (route?.path || "/").replace(/:([A-Za-z0-9_]+)/g, (_, k) => encodeURIComponent(values[k] ?? ""));`,
+              `  if (authTokenOverride && typeof localStorage !== "undefined") localStorage.setItem("token", authTokenOverride.trim());`,
+              `  const hasBody = ["POST", "PUT", "PATCH"].includes(method), query = {}, body = {};`,
+              `  for (const [k, v] of Object.entries(values)) {`,
+              `    if (route?.path?.includes(":" + k) || v === "" || v === undefined) continue;`,
+              `    if (hasBody) body[k] = v === "true" ? true : v === "false" ? false : v; else query[k] = v;`,
+              `  }`,
+              `  const t0 = Date.now();`,
+              `  const r = await callApi(resolvedPath, { method, query: Object.keys(query).length ? query : null, body: hasBody ? body : null });`,
+              `  return { kind: "route", request: { method, path: resolvedPath, query, body, hasToken: Boolean(authTokenOverride || getToken()) }, durationMs: Date.now() - t0, ...r };`,
+              `}`,
+              `export function buildAbiCallDescriptor(contract, fn, argValues = {}) {`,
+              `  const inputs = fn?.inputs || [];`,
+              `  const args = inputs.map((inp, i) => { const k = inp.name || "arg" + i, raw = argValues[k] ?? ""; if (inp.type.startsWith("tuple") || inp.type.endsWith("[]")) { try { return JSON.parse(raw || "[]"); } catch (_) { return raw; } } return inp.type === "bool" ? raw === "true" : raw; });`,
+              `  const nets = contract?.networks || {};`,
+              `  return { contractName: contract?.contractName || "Contract", contractAddress: nets["1"] || nets["mainnet"] || Object.values(nets)[0] || "", functionName: fn?.name || "", signature: fn?.signature || "", stateMutability: fn?.stateMutability || "nonpayable", args, inputs, outputs: fn?.outputs || [] };`,
               `}`
             ].join("\n");
 
-            const appShell = [
-              `import { useEffect, useState } from "react";`,
-              `import manifest from "./archive/analysisManifest.json";`,
-              `import { callApi } from "./services/apiClient";`,
+            const txScreen = [
+              `import { useState } from "react";`,
+              `import { executeCatalogRoute } from "../services/catalogBridge";`,
+              `const ACTIONS = [`,
+              `  ["transfer","POST","/api/token/transfer"],["approve","POST","/api/token/approve"],["transferFrom","POST","/api/token/transferFrom"],`,
+              `  ["mint","POST","/api/token/mint"],["burn","POST","/api/token/burn"],["allowance","GET","/api/token/allowance"]`,
+              `];`,
+              `export default function TransactionsScreen({ wallet, authToken, onResult }) {`,
+              `  const [act, setAct] = useState("transfer"); const [to, setTo] = useState(wallet); const [owner, setOwner] = useState(wallet);`,
+              `  const [spender, setSpender] = useState(wallet); const [from, setFrom] = useState(wallet); const [amount, setAmount] = useState("10");`,
+              `  const submit = async (e) => { e.preventDefault(); const [, method, routePath] = ACTIONS.find(([k]) => k === act);`,
+              `    const vals = act === "allowance" ? { owner, spender } : act === "approve" ? { spender, amount } : act === "transferFrom" ? { from, to, amount } : act === "burn" ? { amount } : { to, amount };`,
+              `    onResult(await executeCatalogRoute({ method, path: routePath }, vals, authToken));`,
+              `  };`,
+              `  return (<form onSubmit={submit} className="card stack"><h2>Token Transactions & Allowances</h2>`,
+              `    <div className="row">{ACTIONS.map(([k]) => <button key={k} type="button" className={act===k?"active":""} onClick={()=>setAct(k)}>{k}</button>)}</div>`,
+              `    {act==="transferFrom" && <input value={from} onChange={e=>setFrom(e.target.value)} placeholder="From address" />}`,
+              `    {(act==="allowance") && <input value={owner} onChange={e=>setOwner(e.target.value)} placeholder="Owner address" />}`,
+              `    {act!=="burn" && act!=="allowance" && <input value={to} onChange={e=>setTo(e.target.value)} placeholder="Recipient address" />}`,
+              `    {(act==="approve"||act==="allowance") && <input value={spender} onChange={e=>setSpender(e.target.value)} placeholder="Spender address" />}`,
+              `    {act!=="allowance" && <input value={amount} onChange={e=>setAmount(e.target.value)} placeholder="Amount" />}`,
+              `    <button type="submit">Execute {act}</button></form>);`,
+              `}`
+            ].join("\n");
+
+            const explorerScreen = [
+              `import { useMemo, useState } from "react";`,
+              `import { buildAbiCallDescriptor, executeCatalogRoute, getCatalogSummary, inferRouteFields } from "../services/catalogBridge";`,
+              `function RouteForm({ route, wallet, authToken, onResult }) {`,
+              `  const fields = useMemo(() => inferRouteFields(route), [route]);`,
+              `  const [vals, setVals] = useState(() => Object.fromEntries(fields.map(f => [f.name, /address|owner|spender|to|from/i.test(f.name) ? wallet : ""])));`,
+              `  const run = async (e) => { e.preventDefault(); let p = { ...vals }; if (p.payloadJson) { try { p = { ...JSON.parse(p.payloadJson), ...p }; } catch (_) {} delete p.payloadJson; } onResult(await executeCatalogRoute(route, p, authToken)); };`,
+              `  return (<form onSubmit={run} className="card stack"><div className="row" style={{justifyContent:"space-between"}}><strong><code>{route.method}</code> {route.path}</strong>{route.requiresAuth && <span className="pill">Auth</span>}</div>`,
+              `    {fields.map(f => <input key={f.name} value={vals[f.name] ?? ""} placeholder={f.name+" ("+f.placeholder+")"} onChange={e=>setVals(prev=>({...prev,[f.name]:e.target.value}))} />)}`,
+              `    <button type="submit">Run {route.method}</button></form>);`,
+              `}`,
+              `export default function CatalogExplorerScreen({ wallet, authToken, onResult }) {`,
+              `  const s = useMemo(() => getCatalogSummary(), []);`,
+              `  const [sec, setSec] = useState("routes"); const [q, setQ] = useState(""); const [cIdx, setCIdx] = useState(0);`,
+              `  const ql = q.trim().toLowerCase();`,
+              `  const c = s.contracts[cIdx] || null;`,
+              `  return (<section className="stack"><div className="card stack"><div className="row" style={{justifyContent:"space-between"}}><h2>Archive Catalog Explorer</h2><span className="pill">{s.routes.length} routes · {s.contracts.length} contracts · {s.modules.length} modules</span></div>`,
+              `    <div className="row">{["routes","abi","imports","contracts"].map(t => <button key={t} type="button" className={sec===t?"active":""} onClick={()=>setSec(t)}>{t.toUpperCase()}</button>)}<input value={q} onChange={e=>setQ(e.target.value)} placeholder="Filter..." style={{flex:1,minWidth:140}} /></div></div>`,
+              `    {sec==="routes" && s.routes.filter(r => !ql || r.path.toLowerCase().includes(ql) || r.method.toLowerCase().includes(ql)).map(r => <RouteForm key={r.method+r.path} route={r} wallet={wallet} authToken={authToken} onResult={onResult} />)}`,
+              `    {sec==="abi" && (c ? <div className="stack"><div className="card row">{s.contracts.map((x,i) => <button key={x.file} type="button" className={i===cIdx?"active":""} onClick={()=>setCIdx(i)}>{x.contractName}</button>)}</div>`,
+              `      {(c.functions||[]).filter(fn => !ql || fn.signature.toLowerCase().includes(ql)).map(fn => <AbiCard key={fn.signature} c={c} fn={fn} wallet={wallet} onResult={onResult} />)}</div> : <div className="card">No ABI contracts found.</div>)}`,
+              `    {sec==="imports" && s.modules.filter(m => !ql || m.file.toLowerCase().includes(ql)).map(m => <div key={m.file} className="card stack"><strong>{m.file}</strong><small>Exports: {(m.exports||[]).join(", ")||"none"}</small><small>Imports: {(m.imports||[]).map(i=>i.specifier).join(", ")||"none"}</small></div>)}`,
+              `    {sec==="contracts" && s.contracts.map(x => <div key={x.file} className="card stack"><strong>{x.contractName}</strong><small>{x.file}</small><pre>{JSON.stringify(x.networks||{},null,2)}</pre></div>)}`,
+              `  </section>);`,
+              `}`,
+              `function AbiCard({ c, fn, wallet, onResult }) {`,
+              `  const inputs = fn.inputs || [];`,
+              `  const [args, setArgs] = useState(() => Object.fromEntries(inputs.map((inp,i)=>[inp.name||"arg"+i, inp.type==="address"?wallet:""])));`,
+              `  return (<form onSubmit={e=>{e.preventDefault();onResult({kind:"abi-preview",ok:true,status:200,data:buildAbiCallDescriptor(c,fn,args)});}} className="card stack"><strong>{fn.signature||fn.name}</strong>`,
+              `    {inputs.map((inp,i)=>{const k=inp.name||"arg"+i;return <input key={k} value={args[k]??""} placeholder={k+" : "+inp.type} onChange={e=>setArgs(prev=>({...prev,[k]:e.target.value}))} />;})}`,
+              `    <button type="submit">Build Call Payload</button></form>);`,
+              `}`
+            ].join("\n");
+
+            const appJsx = [
+              `import { useEffect, useMemo, useState } from "react";`,
+              `import { callApi, getToken } from "./services/apiClient";`,
+              `import { getCatalogSummary } from "./services/catalogBridge";`,
               `import TransactionsScreen from "./screens/TransactionsScreen";`,
-              `const TABS = ["dashboard","balances","transactions","endpoints","auth"];`,
+              `import CatalogExplorerScreen from "./screens/CatalogExplorerScreen";`,
+              `const TABS = ["dashboard","transactions","explorer","auth"];`,
               `export default function App() {`,
+              `  const s = useMemo(() => getCatalogSummary(), []);`,
               `  const [tab, setTab] = useState("dashboard");`,
-              `  const [wallet, setWallet] = useState(manifest.defaultWallet || "");`,
-              `  const [token, setToken] = useState(() => localStorage.getItem("token") || "");`,
+              `  const [wallet, setWallet] = useState(s.defaultWallet || "");`,
+              `  const [token, setToken] = useState(() => getToken());`,
               `  const [out, setOut] = useState(null);`,
               `  const [health, setHealth] = useState(null);`,
-              `  const loadBalance = async () => setOut(await callApi("/api/token/balance", { query: { address: wallet } }));`,
               `  useEffect(() => { callApi("/api/health").then(setHealth).catch(()=>{}); }, []);`,
+              `  const readBalance = async () => setOut(await callApi("/api/token/balance", { query: { address: wallet } }));`,
               `  const saveToken = () => { localStorage.setItem("token", token.trim()); setOut({ ok: true, status: 200, data: { tokenSaved: true } }); };`,
-              `  return (<div className="shell"><header className="bar"><strong>{manifest.contractName} Console</strong><span className="pill">{health?.ok ? "API Online" : "API Check"}</span></header>`,
+              `  return (<div className="shell"><header className="bar"><strong>FlashUSDT E2E Console</strong><span className="pill">{health?.ok ? "API Online" : "API Check"}</span></header>`,
               `    <nav className="tabs">{TABS.map(t => <button key={t} className={tab===t?"active":""} onClick={()=>setTab(t)}>{t}</button>)}</nav>`,
               `    <main className="grid"><section className="stack">`,
-              `      <div className="card row"><input value={wallet} onChange={e=>setWallet(e.target.value)} style={{flex:1}} /><button onClick={loadBalance}>Read Balance</button></div>`,
-              `      {tab==="dashboard" && <div className="card stack"><h2>Overview</h2><p>Backend: {manifest.backendUrl}</p><p>Contract: {manifest.contractAddress || "Not in artifact"}</p><p>Routes: {manifest.routes.length} · ABI fns: {manifest.abiFunctions.length}</p></div>}`,
-              `      {tab==="balances" && <div className="card stack"><h2>Balances</h2><pre>{JSON.stringify(out?.data ?? null, null, 2)}</pre></div>}`,
-              `      {tab==="transactions" && <TransactionsScreen wallet={wallet} onResult={setOut} />}`,
-              `      {tab==="endpoints" && <div className="card stack"><h2>Discovered Backend Routes</h2><ul>{manifest.routes.map(r => <li key={r}><code>{r}</code> — {manifest.capabilities?.[r]?.status ?? 0}</li>)}</ul></div>}`,
-              `      {tab==="auth" && <div className="card stack"><h2>Bearer Token</h2><input value={token} onChange={e=>setToken(e.target.value)} placeholder="Paste token" /><button onClick={saveToken}>Save Token</button></div>}`,
-              `    </section><aside className="card"><h3>Response</h3><pre>{JSON.stringify(out, null, 2)}</pre></aside></main></div>);`,
+              `      <div className="card row"><input value={wallet} onChange={e=>setWallet(e.target.value)} style={{flex:1}} /><button onClick={readBalance}>Read Balance</button></div>`,
+              `      {tab==="dashboard" && <div className="card stack"><h2>System Overview</h2><p>Backend: {s.backendUrl}</p><p>Files scanned (read-only): backend={s.readOnlySources.backendFileCount||0}, token_dev={s.readOnlySources.tokenDevFileCount||0}</p><p>Routes: {s.routes.length} · Contracts: {s.contracts.length} · Modules: {s.modules.length}</p></div>}`,
+              `      {tab==="transactions" && <TransactionsScreen wallet={wallet} authToken={token} onResult={setOut} />}`,
+              `      {tab==="explorer" && <CatalogExplorerScreen wallet={wallet} authToken={token} onResult={setOut} />}`,
+              `      {tab==="auth" && <div className="card stack"><h2>Bearer Token</h2><input value={token} onChange={e=>setToken(e.target.value)} placeholder="Paste JWT/Bearer token" /><button onClick={saveToken}>Save Token</button></div>}`,
+              `    </section><aside className="card"><h3>Response Inspector</h3><pre>{JSON.stringify(out, null, 2)}</pre></aside></main></div>);`,
               `}`
             ].join("\n");
 
@@ -195,21 +355,25 @@ jobs:
               `:root{--bg:#0b0818;--card:#15102d;--accent:#7c3aed;--border:rgba(255,255,255,.14);--fg:#f5f3ff}`,
               `*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif}`,
               `.bar,.tabs{display:flex;gap:8px;padding:12px 16px;border-bottom:1px solid var(--border);overflow-x:auto;align-items:center}`,
-              `.grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;padding:16px}`,
-              `.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px}.stack{display:grid;gap:12px}.row{display:flex;gap:8px;flex-wrap:wrap}`,
+              `.grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;padding:16px}`,
+              `.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px}.stack{display:grid;gap:12px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}`,
+              `.pill{padding:3px 8px;border-radius:999px;background:#2a1f54;font-size:12px}`,
               `input,button{padding:9px 12px;border-radius:9px;border:1px solid var(--border);background:#211947;color:var(--fg)}button.active{border-color:var(--accent);background:#3b2478}`,
               `pre{overflow:auto;margin:0;font-size:12px}@media(max-width:900px){.grid{grid-template-columns:1fr}}`
             ].join("\n");
 
             writeFile("src/services/apiClient.js", apiClient, forceUi);
+            writeFile("src/services/catalogBridge.js", catalogBridge, forceUi);
             writeFile("src/screens/TransactionsScreen.jsx", txScreen, forceUi);
-            writeFile("src/App.jsx", appShell, forceUi);
+            writeFile("src/screens/CatalogExplorerScreen.jsx", explorerScreen, forceUi);
+            writeFile("src/App.jsx", appJsx, forceUi);
             writeFile("src/styles/app.css", css, forceUi);
             writeFile("src/main.jsx", `import { StrictMode } from "react";\nimport { createRoot } from "react-dom/client";\nimport "./styles/app.css";\nimport App from "./App";\ncreateRoot(document.getElementById("root")).render(<StrictMode><App /></StrictMode>);\n`, forceUi);
+            console.log("Generated E2E frontend catalog & UI in", targetDir);
           })();
           EOF
 
-      - name: Commit UI safely without rebase conflicts
+      - name: Commit & sync Frontend/my_app cleanly to main
         env:
           TARGET_DIR: ${{ inputs.target_dir }}
           BASE_REF: ${{ github.ref_name }}
@@ -219,18 +383,16 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -- "$TARGET_DIR"
           if git diff --cached --quiet; then
-            echo "No changes to commit."
+            echo "No frontend changes to commit."
             exit 0
           fi
-          git commit -m "feat(frontend): generated UI tabs, screens & transaction forms"
+          git commit -m "feat(frontend): E2E backend/ABI catalog & interactive UI"
           git fetch origin "$BASE_REF"
-          if ! git rebase "origin/$BASE_REF"; then
+          if ! git rebase -X theirs "origin/$BASE_REF"; then
             git rebase --abort || true
             git checkout -B "$BASE_REF" "origin/$BASE_REF"
-            git checkout --orphan tmp_ui
+            git checkout -- "$TARGET_DIR/src/archive/analysisManifest.json" "$TARGET_DIR/src/archive/archiveCatalog.json" 2>/dev/null || true
             git add -- "$TARGET_DIR"
-            git commit -m "feat(frontend): sync generated UI screens"
-            git checkout -B "$BASE_REF" "origin/$BASE_REF"
-            git cherry-pick --strategy-option=theirs tmp_ui || git checkout --theirs -- "$TARGET_DIR" && git add -- "$TARGET_DIR" && git commit --no-edit || true
+            git commit --allow-empty -m "chore(frontend): sync generated archive catalog"
           fi
           git push origin "HEAD:refs/heads/$BASE_REF"
