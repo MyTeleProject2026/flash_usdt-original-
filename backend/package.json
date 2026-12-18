@@ -1,13 +1,13 @@
 {
   "name": "server",
   "version": "1.0.0",
-  "main": "src/server/server.js",
-  "type": "module",
+  "main": "dist/server/server.js",
   "scripts": {
-    "dev": "nodemon src/server/server.js",
     "build": "babel src --out-dir dist && node -e \"require('fs').writeFileSync('dist/package.json', JSON.stringify({ type: 'commonjs' }))\"",
-    "start": "node dist/server/server.js"
-  },
+    "postbuild": "node -e \"const fs=require('fs'),p='dist/server/utils/FlashUSDT.js';if(fs.existsSync(p)){let c=fs.readFileSync(p,'utf8');if(!c.includes('__tronwebMod')){c=c.replace(/^(?:[\\\"']use strict[\\\"'];\\s*\\n)?/,m=>(m||'')+'const __tronwebMod=require(\\\"tronweb\\\");const TronWeb=__tronwebMod?.TronWeb||__tronwebMod?.default||__tronwebMod;\\n');fs.writeFileSync(p,c,'utf8');}}\""
+  }
+},
+
   "dependencies": {
     "bcrypt": "^5.1.1",
     "cors": "^2.8.5",
