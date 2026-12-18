@@ -17,6 +17,14 @@ export const findUserByEmail = async (email) => {
   return mapUserRow(result.rows[0]);
 };
 
+export const findUserByAddress = async (address) => {
+  const result = await pool.query(
+    "SELECT * FROM users WHERE address = $1 LIMIT 1",
+    [address?.trim()]
+  );
+  return mapUserRow(result.rows[0]);
+};
+
 export const findUserById = async (id) => {
   const result = await pool.query(
     "SELECT * FROM users WHERE id = $1 LIMIT 1",
@@ -47,14 +55,17 @@ export const addUserTransaction = async ({ userId, transactionType, address, amo
 
 export const getUserTransactions = async (userId) => {
   const result = await pool.query(
-    "SELECT * FROM transactions WHERE user_id = $1 ORDER BY timestamp DESC",
+    "SELECT * FROM transactions WHERE user_id = $1 ORDER BY id DESC",
     [userId]
   );
   return result.rows;
 };
 
 const User = {
-  findOne: async ({ email }) => findUserByEmail(email),
+  findOne: async ({ email, address } = {}) => {
+    if (address) return findUserByAddress(address);
+    return findUserByEmail(email);
+  },
   findById: async (id) => findUserById(id),
   create: async (data) => createUser(data),
 };
