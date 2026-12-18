@@ -1,49 +1,144 @@
-  writeFile("src/App.jsx", `import { useEffect, useMemo, useState } from "react";
-import { callApi, getToken, setToken } from "./services/apiClient";
-import { getCatalogSummary } from "./services/catalogBridge";
-import MobNavBar from "./components/MobNavBar";
-import NotificationCenter from "./components/NotificationCenter";
-import HomeScreen from "./screens/HomeScreen";
-import MintBurnScreen from "./screens/MintBurnScreen";
-import TransactionsScreen from "./screens/TransactionsScreen";
-import CatalogExplorerScreen from "./screens/CatalogExplorerScreen";
-import AccountScreen from "./screens/AccountScreen";
-const TABS = ["home", "mint-burn", "transactions", "explorer", "account"];
-export default function App() {
-  const s = useMemo(() => getCatalogSummary(), []);
-  const [tab, setTab] = useState("home");
-  const [wallet, setWallet] = useState(s.defaultWallet || "");
-  const [token, setTokenState] = useState(() => getToken());
-  const [customTokens, setCustomTokens] = useState(() => {
-    try { return JSON.parse(localStorage.getItem("customTokens") || "[]"); } catch (_) { return []; }
-  });
-  const [notices, setNotices] = useState([]);
-  const [out, setOut] = useState(null);
-  const [health, setHealth] = useState(null);
-  const notify = (title, detail, ok = true) => setNotices((n) => [{ title, detail, ok }, ...n].slice(0, 20));
-  const addToken = (t) => setCustomTokens((prev) => {
-    const next = [t, ...prev.filter((x) => x.address !== t.address)];
-    try { localStorage.setItem("customTokens", JSON.stringify(next)); } catch (_) {}
-    return next;
-  });
-  const saveToken = () => { setToken(token); notify("Session", "Token updated"); setOut({ ok: true, status: 200, data: { tokenSaved: true } }); };
-  useEffect(() => { callApi("/api/health").then(setHealth).catch(() => {}); }, []);
+  writeFile("src/components/MobNavBar.jsx", `export default function MobNavBar({ tab, onSelect, unread = 0 }) {
+  const items = [
+    ["home", "Home"],
+    ["mint-burn", "Mint & Burn"],
+    ["transactions", "Transaction"],
+    ["explorer", "Explorer"],
+    ["account", "Account"],
+  ];
   return (
-    <div className="shell">
-      <header className="bar"><strong>{s.contractName} Console</strong><span className="pill">{health?.ok ? "API Online" : "API Check"}</span></header>
-      <NotificationCenter items={notices} onClear={() => setNotices([])} />
-      <main className="grid">
-        <section className="stack">
-          {tab === "home" && <HomeScreen wallet={wallet} authToken={token} customTokens={customTokens} onAddToken={addToken} onNavigate={setTab} onNotify={notify} onResult={setOut} />}
-          {tab === "mint-burn" && <MintBurnScreen wallet={wallet} authToken={token} customTokens={customTokens} onNavigate={setTab} onNotify={notify} onResult={setOut} />}
-          {tab === "transactions" && <TransactionsScreen wallet={wallet} authToken={token} onResult={setOut} />}
-          {tab === "explorer" && <CatalogExplorerScreen wallet={wallet} authToken={token} onResult={setOut} />}
-          {tab === "account" && <AccountScreen wallet={wallet} onWalletChange={setWallet} token={token} onTokenChange={setTokenState} onSaveToken={saveToken} summary={s} onNavigate={setTab} />}
-        </section>
-        <aside className="card"><h3>Response</h3><pre>{JSON.stringify(out, null, 2)}</pre></aside>
-      </main>
-      <MobNavBar tab={tab} onSelect={setTab} unread={notices.length} />
+    <nav className="mob-nav" aria-label="Primary">
+      {items.map(([id, label]) => (
+        <button key={id} type="button" className={tab === id ? "active" : ""} onClick={() => onSelect(id)}>
+          <span>{label}</span>
+          {id === "account" && unread > 0 && <span className="badge">{unread}</span>}
+        </button>
+      ))}
+    </nav>
+  );
+}
+`, FORCE_UI);
+
+  writeFile("src/components/NotificationCenter.jsx", `export default function NotificationCenter({ items = [], onClear }) {
+  if (!items.length) return null;
+  const latest = items[0];
+  return (
+    <div className="toast-bar">
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <strong className={latest.ok === false ? "err" : "ok"}>{latest.title}</strong>
+        <button type="button" onClick={onClear}>Clear ({items.length})</button>
+      </div>
+      <small>{latest.detail}</small>
     </div>
+  );
+}
+`, FORCE_UI);
+
+  writeFile("src/screens/HomeScreen.jsx", `import { useState } from "react";
+import { executeCatalogRoute } from "../services/catalogBridge";
+export default function HomeScreen({ wallet, authToken, customTokens, onAddToken, onNavigate, onNotify, onResult }) {
+  const [addr, setAddr] = useState("");
+  const [symbol, setSymbol] = useState("CUSTOM");
+  const addToken = (e) => {
+    e.preventDefault();
+    const clean = addr.trim();
+    if (!clean) return;
+    onAddToken({ address: clean, symbol: (symbol || "CUSTOM").trim().toUpperCase() });
+    setAddr("");
+    onNotify("Token Added", clean);
+  };
+  const probe = async (tokenAddr) => {
+    const res = await executeCatalogRoute({ method: "GET", path: "/api/token/balance" }, { address: wallet, ...(tokenAddr ? { contractAddress: tokenAddr } : {}) }, authToken);
+    onResult(res);
+    onNotify(res.ok ? "Balance Updated" : "Balance Failed", tokenAddr || "Native/Default");
+  };
+  return (
+    <section className="stack">
+      <div className="card stack">
+        <div className="row" style={{ justifyContent: "space-between" }}><h2>Portfolio & Assets</h2><button type="button" onClick={() => probe("")}>Live Balance</button></div>
+        <div className="row">
+          <button type="button" onClick={() => onNavigate("mint-burn")}>Shortcut: Mint & Burn</button>
+          <button type="button" onClick={() => onNavigate("transactions")}>Shortcut: Send Tx</button>
+          <button type="button" onClick={() => onNavigate("explorer")}>Shortcut: ABI Explorer</button>
+        </div>
+      </div>
+      <form onSubmit={addToken} className="card stack">
+        <h3>Add Custom Contract Token</h3>
+        <div className="row">
+          <input value={symbol} onChange={(e) => setSymbol(e.target.value)} placeholder="Symbol" style={{ maxWidth: 110 }} />
+          <input value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="Contract address (T...)" style={{ flex: 1, minWidth: 180 }} />
+          <button type="submit">Add Token</button>
+        </div>
+      </form>
+      <div className="card stack">
+        <h3>Token Assets ({customTokens.length})</h3>
+        {customTokens.length === 0 ? <small>No custom tokens added yet.</small> : customTokens.map((t) => (
+          <div key={t.address} className="row" style={{ justifyContent: "space-between" }}>
+            <div><strong>{t.symbol}</strong> <small>{t.address}</small></div>
+            <div className="row">
+              <button type="button" onClick={() => probe(t.address)}>Check</button>
+              <button type="button" onClick={() => onNavigate("mint-burn")}>Mint/Burn</button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+`, FORCE_UI);
+
+  writeFile("src/screens/MintBurnScreen.jsx", `import { useState } from "react";
+import { executeCatalogRoute } from "../services/catalogBridge";
+export default function MintBurnScreen({ wallet, authToken, customTokens, onNavigate, onNotify, onResult }) {
+  const [mode, setMode] = useState("mint");
+  const [to, setTo] = useState(wallet);
+  const [amount, setAmount] = useState("100");
+  const [contractAddress, setContractAddress] = useState(customTokens[0]?.address || "");
+  const run = async (e) => {
+    e.preventDefault();
+    const route = mode === "mint" ? "/api/token/mint" : "/api/token/burn";
+    const body = mode === "mint" ? { to, amount, ...(contractAddress ? { contractAddress } : {}) } : { amount, ...(contractAddress ? { contractAddress } : {}) };
+    const res = await executeCatalogRoute({ method: "POST", path: route }, body, authToken);
+    onResult(res);
+    onNotify(res.ok ? mode.toUpperCase() + " Sent" : mode.toUpperCase() + " Failed", route);
+  };
+  return (
+    <form onSubmit={run} className="card stack">
+      <h2>Mint & Burn Assets</h2>
+      <div className="row">
+        <button type="button" className={mode === "mint" ? "active" : ""} onClick={() => setMode("mint")}>Mint</button>
+        <button type="button" className={mode === "burn" ? "active" : ""} onClick={() => setMode("burn")}>Burn</button>
+        <button type="button" onClick={() => onNavigate("home")}>Shortcut: Portfolio</button>
+        <button type="button" onClick={() => onNavigate("transactions")}>Shortcut: Transactions</button>
+      </div>
+      <input value={contractAddress} onChange={(e) => setContractAddress(e.target.value)} placeholder="Custom Contract Address (optional)" />
+      {mode === "mint" && <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="Recipient address" />}
+      <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount" />
+      <button type="submit">Execute {mode}</button>
+    </form>
+  );
+}
+`, FORCE_UI);
+
+  writeFile("src/screens/AccountScreen.jsx", `export default function AccountScreen({ wallet, onWalletChange, token, onTokenChange, onSaveToken, summary, onNavigate }) {
+  return (
+    <section className="stack">
+      <div className="card stack">
+        <h2>Account & Auth</h2>
+        <input value={wallet} onChange={(e) => onWalletChange(e.target.value)} placeholder="Active TRON address" />
+        <input value={token} onChange={(e) => onTokenChange(e.target.value)} placeholder="Bearer token" />
+        <div className="row">
+          <button type="button" onClick={onSaveToken}>Save Token</button>
+          <button type="button" onClick={() => onNavigate("home")}>Shortcut: Home</button>
+          <button type="button" onClick={() => onNavigate("explorer")}>Shortcut: Explorer</button>
+        </div>
+      </div>
+      <div className="card stack">
+        <h3>Archived Backend & DB Summary</h3>
+        <small>Backend URL: {summary.backendUrl}</small>
+        <small>Routes: {summary.routes.length} · Modules: {summary.modules.length} · Contracts: {summary.contracts.length}</small>
+      </div>
+    </section>
   );
 }
 `, FORCE_UI);
