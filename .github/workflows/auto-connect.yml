@@ -47,3 +47,22 @@ jobs:
 
       - name: Build backend
         run: npm --prefix backend run build
+
+      - name: Install and build token_dev
+        shell: bash
+        run: |
+          if [ ! -d token_dev ]; then
+            echo "token_dev folder not found; skipping."
+            exit 0
+          fi
+          ls -la token_dev
+          if [ -f token_dev/package.json ]; then
+            npm --prefix token_dev install --include=dev
+            if node -e "const p = require('./token_dev/package.json'); process.exit(p.scripts && p.scripts.build ? 0 : 1)"; then
+              npm --prefix token_dev run build
+            else
+              echo "No build script in token_dev/package.json"
+            fi
+          else
+            echo "No package.json in token_dev; checking files only."
+          fi
