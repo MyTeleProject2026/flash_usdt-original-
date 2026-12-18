@@ -1,0 +1,117 @@
+{
+  "generatedAt": "2026-12-18T18:54:36.728Z",
+  "backendUrl": "https://flash-usdt-i41s.onrender.com",
+  "defaultWallet": "THPvaUhoh2Qn2y9THCZML3H815hhFhn5YC",
+  "contractName": "FlashUSDT",
+  "contractAddress": null,
+  "decimals": 6,
+  "counts": {
+    "backend": 15,
+    "tokenDev": 34,
+    "frontend": 15
+  },
+  "detectedFrontend": {
+    "hasAuthProvider": false,
+    "hasBalanceHook": false,
+    "existingCount": 15
+  },
+  "routes": [
+    "/api/auth",
+    "/api/auth/login",
+    "/api/auth/register",
+    "/api/connection",
+    "/api/health",
+    "/api/token",
+    "/api/token/allowance",
+    "/api/token/approve",
+    "/api/token/balance",
+    "/api/token/burn",
+    "/api/token/mint",
+    "/api/token/transfer",
+    "/api/token/transfer-from"
+  ],
+  "handlers": [
+    "getAllowance",
+    "getBalance"
+  ],
+  "abiFunctions": [
+    "allowance",
+    "approve",
+    "balanceOf",
+    "burn",
+    "decimals",
+    "mint",
+    "name",
+    "symbol",
+    "totalSupply",
+    "transfer",
+    "transferFrom"
+  ],
+  "capabilities": {
+    "/api/auth": {
+      "reachable": true,
+      "status": 502,
+      "allow": ""
+    },
+    "/api/auth/login": {
+      "reachable": true,
+      "status": 502,
+      "allow": ""
+    },
+    "/api/auth/register": {
+      "reachable": true,
+      "status": 502,
+      "allow": ""
+    },
+    "/api/connection": {
+      "reachable": true,
+      "status": 502,
+      "allow": ""
+    },
+    "/api/health": {
+      "reachable": true,
+      "status": 502,
+      "allow": ""
+    },
+    "/api/token": {
+      "reachable": true,
+      "status": 502,
+      "allow": ""
+    },
+    "/api/token/allowance": {
+      "reachable": true,
+      "status": 502,
+      "allow": ""
+    },
+    "/api/token/approve": {
+      "reachable": true,
+      "status": 502,
+      "allow": ""
+    },
+    "/api/token/balance": {
+      "reachable": true,
+      "status": 502,
+      "allow": ""
+    },
+    "/api/token/burn": {
+      "reachable": true,
+      "status": 502,
+      "allow": ""
+    },
+    "/api/token/mint": {
+      "reachable": true,
+      "status": 502,
+      "allow": ""
+    },
+    "/api/token/transfer": {
+      "reachable": true,
+      "status": 502,
+      "allow": ""
+    },
+    "/api/token/transfer-from": {
+      "reachable": true,
+      "status": 502,
+      "allow": ""
+    }
+  }
+}
