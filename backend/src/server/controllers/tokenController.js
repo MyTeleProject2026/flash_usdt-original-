@@ -1,21 +1,25 @@
 import TronWeb from 'tronweb';
-import FlashUSDT from '../utils/FlashUSDT.js';
+import { getFlashUSDTContract } from '../utils/FlashUSDT.js';
+import { getTronScanTransactionStatus } from '../services/tronscan.js';
 import User from '../models/User.js';
+
+const TronWebCtor = TronWeb && TronWeb.default ? TronWeb.default : TronWeb;
 
 const USDT_CONTRACT_ADDRESS =
   process.env.USDT_CONTRACT_ADDRESS || 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
 const USDT_DECIMALS = 6;
-const TRON_FULL_HOST = process.env.TRON_FULL_HOST || 'https://api.trongrid.io';
+const TRON_FULL_HOST = (process.env.TRON_FULL_HOST || 'https://api.trongrid.io').trim();
+const FEE_LIMIT = Number(process.env.TRON_FEE_LIMIT || 150_000_000);
 
-const defaultTronWeb = new TronWeb({
+const defaultTronWeb = new TronWebCtor({
   fullHost: TRON_FULL_HOST,
-  ...(process.env.TRON_PRIVATE_KEY ? { privateKey: process.env.TRON_PRIVATE_KEY } : {}),
+  ...(process.env.TRON_PRIVATE_KEY ? { privateKey: process.env.TRON_PRIVATE_KEY.trim() } : {}),
 });
 
 function createSignerTronWeb(privateKey) {
   const key = (privateKey || process.env.TRON_PRIVATE_KEY || '').trim();
   if (!key) return null;
-  return new TronWeb({
+  return new TronWebCtor({
     fullHost: TRON_FULL_HOST,
     privateKey: key,
   });
@@ -40,46 +44,48 @@ function fromRawUnits(rawValue, decimals = USDT_DECIMALS) {
   return (num / 10 ** Number(decimals)).toFixed(6);
 }
 
-async function getUsdtContract(signerPrivateKey = '') {
-  const tw = createSignerTronWeb(signerPrivateKey) || defaultTronWeb;
-  if (FlashUSDT && FlashUSDT.methods && FlashUSDT.address) {
-    return FlashUSDT;
+function extractTxHash(txResult) {
+  return typeof txResult === 'string'
+    ? txResult
+    : txResult?.txid || txResult?.transaction?.txID || '';
+}
+
+async function resolveContract(signerTronWeb, tokenType = 'USDT') {
+  const normalized = String(tokenType || 'USDT').trim().toUpperCase();
+  if (normalized === 'FLASH_USDT' || normalized === 'FUSDT') {
+    const flash = await getFlashUSDTContract();
+    if (flash) return { contract: flash, symbol: 'fUSDT', address: flash.address };
   }
-  return await tw.contract().at(USDT_CONTRACT_ADDRESS);
+  const tw = signerTronWeb || defaultTronWeb;
+  const contract = await tw.contract().at(USDT_CONTRACT_ADDRESS);
+  return { contract, symbol: 'USDT', address: USDT_CONTRACT_ADDRESS };
 }
 
 async function recordTransactionEntry({ fromAddress, toAddress, amount, txHash }) {
   const cleanFrom = (fromAddress || '').trim();
   const cleanTo = (toAddress || '').trim();
-  const now = Date.now();
 
   if (cleanFrom) {
     const sender = await User.findOne({ address: cleanFrom });
     if (sender) {
-      sender.transactions = sender.transactions || [];
-      sender.transactions.push({
+      await User.addUserTransaction({
+        userId: sender.id,
         transactionType: 'send',
         address: cleanTo,
         amount: String(amount),
-        txHash: txHash || '',
-        timestamp: now,
       });
-      await sender.save();
     }
   }
 
   if (cleanTo) {
     const receiver = await User.findOne({ address: cleanTo });
     if (receiver) {
-      receiver.transactions = receiver.transactions || [];
-      receiver.transactions.push({
+      await User.addUserTransaction({
+        userId: receiver.id,
         transactionType: 'receive',
         address: cleanFrom,
         amount: String(amount),
-        txHash: txHash || '',
-        timestamp: now,
       });
-      await receiver.save();
     }
   }
 }
@@ -87,6 +93,7 @@ async function recordTransactionEntry({ fromAddress, toAddress, amount, txHash }
 export const getBalance = async (req, res) => {
   try {
     const address = (req.body?.address || req.query?.address || '').trim();
+    const tokenType = (req.query?.token || req.body?.token || 'USDT').trim();
     if (!address) {
       return res.status(400).json({ message: 'address is undefined' });
     }
@@ -94,14 +101,14 @@ export const getBalance = async (req, res) => {
       return res.status(400).json({ message: 'Invalid TRON wallet address' });
     }
 
-    const contract = await getUsdtContract();
+    const { contract, symbol, address: contractAddr } = await resolveContract(defaultTronWeb, tokenType);
     const rawBalance = await contract.methods.balanceOf(address).call();
     const balance = fromRawUnits(rawBalance, USDT_DECIMALS);
 
     return res.status(200).json({
       address,
-      token: 'USDT',
-      contract: USDT_CONTRACT_ADDRESS,
+      token: symbol,
+      contract: contractAddr,
       balance,
       rawBalance: rawBalance?.toString?.() ?? String(rawBalance),
     });
@@ -112,7 +119,7 @@ export const getBalance = async (req, res) => {
 
 export const transfer = async (req, res) => {
   try {
-    const { to, amount, address, privateKey } = req.body || {};
+    const { to, amount, address, privateKey, token } = req.body || {};
     const fromAddr = (address || '').trim();
     const toAddr = (to || '').trim();
 
@@ -129,14 +136,15 @@ export const transfer = async (req, res) => {
     }
 
     const rawAmount = toRawUnits(amount, USDT_DECIMALS);
-    const contract = await signerTw.contract().at(USDT_CONTRACT_ADDRESS);
+    const { contract, symbol, address: contractAddr } = await resolveContract(signerTw, token);
     const txResult = await contract.methods.transfer(toAddr, rawAmount).send({
       from: fromAddr,
-      feeLimit: 100_000_000,
+      feeLimit: FEE_LIMIT,
       callValue: 0,
     });
 
-    const txHash = typeof txResult === 'string' ? txResult : txResult?.txid || txResult?.transaction?.txID || '';
+    const txHash = extractTxHash(txResult);
+    const verification = await getTronScanTransactionStatus(txHash);
 
     await recordTransactionEntry({
       fromAddress: fromAddr,
@@ -146,12 +154,14 @@ export const transfer = async (req, res) => {
     });
 
     return res.status(200).json({
-      message: 'USDT transfer broadcasted and deposit/transaction recorded',
-      token: 'USDT',
+      message: `${symbol} transfer broadcasted`,
+      token: symbol,
+      contract: contractAddr,
       from: fromAddr,
       to: toAddr,
       amount: String(amount),
       txHash,
+      verification,
     });
   } catch (error) {
     return res.status(500).json({ message: error.message });
@@ -160,7 +170,7 @@ export const transfer = async (req, res) => {
 
 export const mint = async (req, res) => {
   try {
-    const { amount, address, privateKey } = req.body || {};
+    const { amount, address, privateKey, token } = req.body || {};
     if (!amount || !address || !privateKey) {
       return res.status(400).json({ message: 'bad request' });
     }
@@ -169,23 +179,27 @@ export const mint = async (req, res) => {
     }
 
     const signerTw = createSignerTronWeb(privateKey);
-    const contract = await signerTw.contract().at(USDT_CONTRACT_ADDRESS);
+    const { contract, symbol } = await resolveContract(signerTw, token || 'FLASH_USDT');
     if (typeof contract.methods?.mint !== 'function') {
       return res.status(400).json({
-        message: 'On-chain USDT contract does not expose a public mint() method; use transfer() for real USDT',
+        message: `On-chain ${symbol} contract does not expose a public mint() method; use transfer() for real USDT`,
       });
     }
 
     const rawAmount = toRawUnits(amount, USDT_DECIMALS);
     const txResult = await contract.methods.mint(address, rawAmount).send({
       from: address,
-      feeLimit: 100_000_000,
+      feeLimit: FEE_LIMIT,
       callValue: 0,
     });
 
+    const txHash = extractTxHash(txResult);
+    const verification = await getTronScanTransactionStatus(txHash);
+
     return res.status(200).json({
       message: 'Tokens minted successfully',
-      txHash: typeof txResult === 'string' ? txResult : txResult?.txid || '',
+      txHash,
+      verification,
     });
   } catch (error) {
     return res.status(500).json({ message: error.message });
@@ -194,7 +208,7 @@ export const mint = async (req, res) => {
 
 export const burn = async (req, res) => {
   try {
-    const { amount, address, privateKey } = req.body || {};
+    const { amount, address, privateKey, token } = req.body || {};
     if (!amount || !address || !privateKey) {
       return res.status(400).json({ message: 'bad request' });
     }
@@ -203,23 +217,27 @@ export const burn = async (req, res) => {
     }
 
     const signerTw = createSignerTronWeb(privateKey);
-    const contract = await signerTw.contract().at(USDT_CONTRACT_ADDRESS);
+    const { contract, symbol } = await resolveContract(signerTw, token || 'FLASH_USDT');
     if (typeof contract.methods?.burn !== 'function') {
       return res.status(400).json({
-        message: 'On-chain USDT contract does not expose a public burn() method; use transfer() for real USDT',
+        message: `On-chain ${symbol} contract does not expose a public burn() method; use transfer() for real USDT`,
       });
     }
 
     const rawAmount = toRawUnits(amount, USDT_DECIMALS);
     const txResult = await contract.methods.burn(rawAmount).send({
       from: address,
-      feeLimit: 100_000_000,
+      feeLimit: FEE_LIMIT,
       callValue: 0,
     });
 
+    const txHash = extractTxHash(txResult);
+    const verification = await getTronScanTransactionStatus(txHash);
+
     return res.status(200).json({
       message: 'Tokens burned successfully',
-      txHash: typeof txResult === 'string' ? txResult : txResult?.txid || '',
+      txHash,
+      verification,
     });
   } catch (error) {
     return res.status(500).json({ message: error.message });
@@ -230,6 +248,7 @@ export const getAllowance = async (req, res) => {
   try {
     const owner = (req.query?.owner || req.body?.owner || '').trim();
     const spender = (req.query?.spender || req.body?.spender || '').trim();
+    const tokenType = (req.query?.token || req.body?.token || 'USDT').trim();
     if (!owner || !spender) {
       return res.status(400).json({ message: 'owner and spender are required' });
     }
@@ -237,14 +256,14 @@ export const getAllowance = async (req, res) => {
       return res.status(400).json({ message: 'Invalid owner or spender TRON address' });
     }
 
-    const contract = await getUsdtContract();
+    const { contract, symbol } = await resolveContract(defaultTronWeb, tokenType);
     const rawAllowance = await contract.methods.allowance(owner, spender).call();
     const allowance = fromRawUnits(rawAllowance, USDT_DECIMALS);
 
     return res.status(200).json({
       owner,
       spender,
-      token: 'USDT',
+      token: symbol,
       allowance,
       rawAllowance: rawAllowance?.toString?.() ?? String(rawAllowance),
     });
@@ -255,7 +274,7 @@ export const getAllowance = async (req, res) => {
 
 export const approve = async (req, res) => {
   try {
-    const { spender, amount, address, privateKey } = req.body || {};
+    const { spender, amount, address, privateKey, token } = req.body || {};
     if (!spender || !amount || !address || !privateKey) {
       return res.status(400).json({ message: 'bad request' });
     }
@@ -264,19 +283,23 @@ export const approve = async (req, res) => {
     }
 
     const signerTw = createSignerTronWeb(privateKey);
-    const contract = await signerTw.contract().at(USDT_CONTRACT_ADDRESS);
+    const { contract } = await resolveContract(signerTw, token);
     const rawAmount = toRawUnits(amount, USDT_DECIMALS);
     const txResult = await contract.methods.approve(spender, rawAmount).send({
       from: address,
-      feeLimit: 100_000_000,
+      feeLimit: FEE_LIMIT,
       callValue: 0,
     });
+
+    const txHash = extractTxHash(txResult);
+    const verification = await getTronScanTransactionStatus(txHash);
 
     return res.status(200).json({
       message: 'Approval set successfully',
       spender,
       amount: String(amount),
-      txHash: typeof txResult === 'string' ? txResult : txResult?.txid || '',
+      txHash,
+      verification,
     });
   } catch (error) {
     return res.status(500).json({ message: error.message });
@@ -285,7 +308,7 @@ export const approve = async (req, res) => {
 
 export const transferFrom = async (req, res) => {
   try {
-    const { from, to, amount, address, privateKey } = req.body || {};
+    const { from, to, amount, address, privateKey, token } = req.body || {};
     const fromAddr = (from || '').trim();
     const toAddr = (to || '').trim();
     const spenderAddr = (address || '').trim();
@@ -302,15 +325,16 @@ export const transferFrom = async (req, res) => {
     }
 
     const signerTw = createSignerTronWeb(privateKey);
-    const contract = await signerTw.contract().at(USDT_CONTRACT_ADDRESS);
+    const { contract } = await resolveContract(signerTw, token);
     const rawAmount = toRawUnits(amount, USDT_DECIMALS);
     const txResult = await contract.methods.transferFrom(fromAddr, toAddr, rawAmount).send({
       from: spenderAddr,
-      feeLimit: 100_000_000,
+      feeLimit: FEE_LIMIT,
       callValue: 0,
     });
 
-    const txHash = typeof txResult === 'string' ? txResult : txResult?.txid || txResult?.transaction?.txID || '';
+    const txHash = extractTxHash(txResult);
+    const verification = await getTronScanTransactionStatus(txHash);
 
     await recordTransactionEntry({
       fromAddress: fromAddr,
@@ -325,6 +349,7 @@ export const transferFrom = async (req, res) => {
       to: toAddr,
       amount: String(amount),
       txHash,
+      verification,
     });
   } catch (error) {
     return res.status(500).json({ message: error.message });
