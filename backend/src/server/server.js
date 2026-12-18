@@ -1,82 +1,124 @@
-// Import necessary modules
-import "dotenv/config";
-import express, { json } from "express";
-import connectDb from "./config/dbconnection.js";
-import cors from "cors";
-import authRoutes from "./routes/authRoutes.js";
-import tokenRoutes from "./routes/tokenRoutes.js";
-import unifiedConnectionRoutes from "./routes/unifiedConnectionRoutes.js";
-import { FRONTEND_URL, UNIFIED_CONNECTION_PREFIX } from "./constants.js";
+import express from "express";
+import fs from "fs";
+import path from "path";
+import * as authController from "../controllers/authController.js";
+import * as tokenController from "../controllers/tokenController.js";
+import User, {
+  findUserById,
+  addUserTransaction,
+  getUserTransactions,
+} from "../models/User.js";
+import {
+  getFlashUSDTContract,
+  FlashUSDTDeploymentMeta,
+} from "../utils/FlashUSDT.js";
 
-// Connect to PostgreSQL
-connectDb();
+const router = express.Router();
 
-// Initialize Express app
-const app = express();
-const port = process.env.PORT || 3002;
-
-// Normalize allowed frontend origins (supports comma-separated URLs without trailing slashes)
-const allowedOrigins = (FRONTEND_URL || "")
-  .split(",")
-  .map((origin) => origin.trim().replace(/\/+$/, ""))
-  .filter(Boolean);
-
-// Set up JSON middleware
-app.use(json());
-app.use(express.urlencoded({ extended: true }));
-
-// Enable CORS
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      // Allow non-browser requests (health checks, curl, server-to-server) without Origin header
-      if (!origin) return callback(null, true);
-
-      const normalizedOrigin = origin.replace(/\/+$/, "");
-      if (allowedOrigins.length === 0 || allowedOrigins.includes(normalizedOrigin)) {
-        return callback(null, true);
-      }
-
-      return callback(new Error(`CORS blocked for origin: ${origin}`));
-    },
-    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    credentials: true,
-    allowedHeaders: ["Content-Type", "Authorization"],
-  })
+const flashUsdtArtifactPath = path.resolve(
+  process.cwd(),
+  "token_dev/build/contracts/FlashUSDT.json"
 );
 
-// Health check route for Render
-app.get("/api/health", (req, res) => {
-  res.status(200).json({ status: "ok" });
-});
+function loadFlashUsdtArtifact() {
+  if (!fs.existsSync(flashUsdtArtifactPath)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(flashUsdtArtifactPath, "utf8"));
+  } catch (err) {
+    console.error("Failed to load FlashUSDT.json artifact:", err.message);
+    return null;
+  }
+}
 
-// Root check
-app.get("/", (req, res) => {
-  res.send("server is working");
-});
+router.get("/manifest", async (req, res) => {
+  const artifact = loadFlashUsdtArtifact();
+  const networks = artifact?.networks || {};
 
-// Use routes
-app.use("/api/auth", authRoutes);
-app.use("/api/token", tokenRoutes);
+  let contractInstance = null;
+  try {
+    contractInstance = await getFlashUSDTContract();
+  } catch (err) {
+    console.error("Error resolving FlashUSDT contract for manifest:", err.message);
+  }
 
-// Unified connection routes (ensure prefix starts with '/')
-const connectionPrefix = UNIFIED_CONNECTION_PREFIX
-  ? UNIFIED_CONNECTION_PREFIX.startsWith("/")
-    ? UNIFIED_CONNECTION_PREFIX
-    : `/${UNIFIED_CONNECTION_PREFIX}`
-  : "/api/connection";
+  const forwardedProto = req.get("x-forwarded-proto");
+  const protocol = forwardedProto ? forwardedProto.split(",")[0].trim() : req.protocol;
+  const host = req.get("host");
+  const inferredBaseUrl = host ? `${protocol}://${host}` : "https://flash-usdt-i41s.onrender.com";
+  const backendBaseUrl = (
+    process.env.BACKEND_URL ||
+    process.env.RENDER_EXTERNAL_URL ||
+    inferredBaseUrl
+  ).replace(/\/+$/, "");
 
-app.use(connectionPrefix, unifiedConnectionRoutes);
-
-// Centralized error handler (catches express-async-handler & middleware errors cleanly)
-app.use((err, req, res, next) => {
-  const statusCode = res.statusCode && res.statusCode !== 200 ? res.statusCode : 500;
-  res.status(statusCode).json({
-    message: err.message || "Internal Server Error",
+  res.status(200).json({
+    backendBaseUrl,
+    authRoutes: {
+      register: "/api/auth/register",
+      login: "/api/auth/login",
+    },
+    tokenRoutes: {
+      balance: "/api/token/balance",
+      allowance: "/api/token/allowance",
+      transfer: "/api/token/transfer",
+      mint: "/api/token/mint",
+      burn: "/api/token/burn",
+      approve: "/api/token/approve",
+      transferFrom: "/api/token/transfer-from",
+    },
+    contract: {
+      name: artifact?.contractName || "FlashUSDT",
+      networks,
+      deploymentMeta: FlashUSDTDeploymentMeta,
+      hasFlashUsdtClient: Boolean(contractInstance),
+    },
   });
 });
 
-// Start the server
-app.listen(port, "0.0.0.0", () => {
-  console.log(`Server is running on port ${port}`);
+router.post("/auth/register", authController.register);
+router.post("/auth/login", authController.login);
+router.get("/token/balance", tokenController.getBalance);
+router.get("/token/allowance", tokenController.getAllowance);
+router.post("/token/transfer", tokenController.transfer);
+router.post("/token/mint", tokenController.mint);
+router.post("/token/burn", tokenController.burn);
+router.post("/token/approve", tokenController.approve);
+router.post("/token/transfer-from", tokenController.transferFrom);
+
+router.get("/user/:userId/overview", async (req, res) => {
+  try {
+    const user = await findUserById(req.params.userId);
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+    const transactions = await getUserTransactions(user.id);
+    return res.status(200).json({
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        address: user.address,
+      },
+      transactions,
+    });
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
+  }
 });
+
+router.post("/user/:userId/transactions", async (req, res) => {
+  try {
+    const { transactionType, address, amount } = req.body;
+    const saved = await addUserTransaction({
+      userId: req.params.userId,
+      transactionType,
+      address,
+      amount,
+    });
+    return res.status(201).json({ transaction: saved, userExists: Boolean(User) });
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
+  }
+});
+
+export default router;
