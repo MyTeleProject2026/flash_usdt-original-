@@ -3,7 +3,6 @@ FROM node:24-slim
 WORKDIR /app
 
 # Copy backend and token_dev from their project folders
-COPY backend/package*.json ./backend/
 COPY backend/ ./backend/
 COPY token_dev/ ./token_dev/
 
