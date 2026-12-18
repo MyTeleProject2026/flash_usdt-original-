@@ -1,18 +1,20 @@
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import TronWeb from 'tronweb';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const TronWebCtor = TronWeb && TronWeb.default ? TronWeb.default : TronWeb;
+
+// Works in CommonJS/Babel output (and falls back safely if __dirname is unavailable)
+const baseDir =
+  typeof __dirname !== 'undefined' ? __dirname : path.resolve(process.cwd(), 'src/server/utils');
 
 const candidateArtifacts = [
-  path.resolve(__dirname, '../../../../token_dev/build/contracts/FlashUSDT.json'),
-  path.resolve(__dirname, '../../../../token_dev/migrations/build/contracts/FlashUSDT.json'),
+  path.resolve(baseDir, '../../../../token_dev/build/contracts/FlashUSDT.json'),
+  path.resolve(baseDir, '../../../../token_dev/migrations/build/contracts/FlashUSDT.json'),
 ];
 
 const verifiedRecordPath = path.resolve(
-  __dirname,
+  baseDir,
   '../../../../token_dev/deployment.verified.json'
 );
 
@@ -72,20 +74,31 @@ function resolveContractConfig() {
   return { contractAddress, abi, meta };
 }
 
-let FlashUSDT = null;
-
 const { contractAddress, abi, meta } = resolveContractConfig();
 
+let FlashUSDT = null;
+let FlashUSDTReady = Promise.resolve(null);
+
 if (contractAddress && abi) {
-  const tronWeb = new TronWeb({
+  const tronWeb = new TronWebCtor({
     fullHost: (process.env.TRON_FULL_HOST || 'https://api.trongrid.io').trim(),
     ...(process.env.TRON_PRIVATE_KEY
       ? { privateKey: process.env.TRON_PRIVATE_KEY.trim() }
       : {}),
   });
 
-  FlashUSDT = await tronWeb.contract(abi, contractAddress);
-  FlashUSDT.deploymentMeta = meta;
+  FlashUSDTReady = tronWeb
+    .contract(abi, contractAddress)
+    .then((contract) => {
+      contract.deploymentMeta = meta;
+      FlashUSDT = contract;
+      return contract;
+    })
+    .catch((err) => {
+      console.error('Failed to initialize FlashUSDT contract:', err);
+      return null;
+    });
 }
 
+export { FlashUSDTReady, meta as FlashUSDTDeploymentMeta };
 export default FlashUSDT;
