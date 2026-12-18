@@ -53,3 +53,34 @@ export async function getPublicUsdtBalance(publicAddress) {
     usdtBalance: formattedUsdt,
   };
 }
+
+export async function getTronScanTransactionStatus(txHash) {
+  const hash = String(txHash || "").trim();
+  if (!hash) {
+    return { confirmed: false, status: "MISSING_TX_HASH", tronscanUrl: "" };
+  }
+  const tronscanUrl = `https://tronscan.org/#/transaction/${hash}`;
+  const url = new URL("https://apilist.tronscanapi.com/api/transaction-info");
+  url.searchParams.set("hash", hash);
+
+  const response = await fetch(url.toString(), {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  });
+
+  if (!response.ok) {
+    return { confirmed: false, status: `HTTP_${response.status}`, tronscanUrl };
+  }
+
+  const data = await response.json();
+  const contractRet = data?.contractRet || data?.result || "PENDING";
+  const confirmed = Boolean(data?.confirmed) && contractRet === "SUCCESS";
+
+  return {
+    confirmed,
+    status: confirmed ? "CONFIRMED_SUCCESS" : String(contractRet),
+    block: data?.block ?? null,
+    tronscanUrl,
+    raw: data,
+  };
+}
