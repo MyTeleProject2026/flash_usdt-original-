@@ -7,7 +7,16 @@ const tronWeb = new TronWeb({
   privateKey: process.env.TRON_PRIVATE_KEY
 });
 
-
+export const getAllowance = async (req, res) => {
+  try {
+    const { owner, spender } = req.query;
+    const rawAllowance = await FlashUSDT.methods.allowance(owner, spender).call();
+    const allowance = rawAllowance?.toString?.() ?? String(rawAllowance);
+    res.status(200).json({ allowance });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
 
 export const transfer = async (req, res) => {
   try {
@@ -59,17 +68,6 @@ export const burn = async (req, res) => {
      await FlashUSDT.methods.burn(amount).send({ from: address, privateKey });
     if(!amount || !address || !privateKey) return res.status(400).json({message:"bad request"});
     res.status(200).json({ message: 'Tokens burned successfully' });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-};
-
-export const getAllowance = async (req, res) => {
-  try {
-    const { owner, spender } = req.query;
-    const allowance = await FlashUSDT.methods.allowance(owner, spender).call();
-    const allowance = rawAllowance?.toString?.() ?? String(rawAllowance);
-    res.status(200).json({ allowance });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
