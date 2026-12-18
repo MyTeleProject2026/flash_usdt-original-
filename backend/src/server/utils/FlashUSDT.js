@@ -1,9 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { createRequire } from 'module';
 import TronWeb from 'tronweb';
-
-const require = createRequire(import.meta.url);
 
 const fullHost = process.env.TRON_FULL_HOST || 'https://api.trongrid.io';
 const contractAddress =
@@ -13,28 +10,32 @@ const privateKey = process.env.TRON_PRIVATE_KEY || undefined;
 const candidateAbiPaths = [
   path.resolve(process.cwd(), 'token_dev/build/contracts/FlashUSDT.json'),
   path.resolve(process.cwd(), '../token_dev/build/contracts/FlashUSDT.json'),
+  path.resolve(__dirname, '../../../../token_dev/build/contracts/FlashUSDT.json'),
 ];
 
-function loadAbi() {
+function loadArtifact() {
   for (const abiPath of candidateAbiPaths) {
     if (fs.existsSync(abiPath)) {
-      const artifact = require(abiPath);
-      if (Array.isArray(artifact?.abi)) return artifact.abi;
+      return JSON.parse(fs.readFileSync(abiPath, 'utf8'));
     }
   }
   return null;
 }
 
-const abi = loadAbi();
+const artifact = loadArtifact();
+const resolvedAddress =
+  contractAddress ||
+  Object.values(artifact?.networks || {}).find((n) => n?.address)?.address ||
+  '';
 
 let FlashUSDT = null;
 
-if (abi && contractAddress) {
+if (artifact && Array.isArray(artifact.abi) && resolvedAddress) {
   const tronWeb = new TronWeb({
     fullHost,
     ...(privateKey ? { privateKey } : {}),
   });
-  FlashUSDT = tronWeb.contract(abi, contractAddress);
+  FlashUSDT = tronWeb.contract(artifact.abi, resolvedAddress);
 }
 
 export default FlashUSDT;
