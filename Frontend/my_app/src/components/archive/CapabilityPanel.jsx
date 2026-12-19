@@ -1,4 +1,5 @@
 import { useAutoCapabilities } from "../../hooks/useAutoCapabilities";
+
 export default function CapabilityPanel() {
   const { manifest, canCall } = useAutoCapabilities();
   return (
