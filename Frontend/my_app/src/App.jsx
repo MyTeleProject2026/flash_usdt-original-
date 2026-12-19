@@ -37,10 +37,18 @@ export default function App() {
       return next;
     });
 
-  const saveToken = () => {
-    setToken(token);
+  const saveToken = (nextToken = token) => {
+    setToken(nextToken);
+    setTokenState(String(nextToken || "").trim());
     notify("Session", "Token updated");
-    setOut({ ok: true, status: 200, data: { tokenSaved: true } });
+    setOut({
+      tab: "account",
+      action: "saveToken",
+      timestamp: new Date().toISOString(),
+      ok: true,
+      status: 200,
+      data: { tokenSaved: true },
+    });
   };
 
   useEffect(() => {
@@ -77,8 +85,18 @@ export default function App() {
               onResult={setOut}
             />
           )}
-          {tab === "transactions" && <TransactionsScreen wallet={wallet} authToken={token} onResult={setOut} />}
-          {tab === "explorer" && <CatalogExplorerScreen wallet={wallet} authToken={token} onResult={setOut} />}
+          {tab === "transactions" && (
+            <TransactionsScreen
+              wallet={wallet}
+              authToken={token}
+              onNavigate={setTab}
+              onNotify={notify}
+              onResult={setOut}
+            />
+          )}
+          {tab === "explorer" && (
+            <CatalogExplorerScreen wallet={wallet} authToken={token} onResult={setOut} />
+          )}
           {tab === "account" && (
             <AccountScreen
               wallet={wallet}
@@ -88,11 +106,16 @@ export default function App() {
               onSaveToken={saveToken}
               summary={s}
               onNavigate={setTab}
+              onResult={setOut}
+              onNotify={notify}
             />
           )}
         </section>
         <aside className="card">
-          <h3>Response</h3>
+          <div className="row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
+            <h3 style={{ margin: 0 }}>Response</h3>
+            {out && <button type="button" onClick={() => setOut(null)}>Clear</button>}
+          </div>
           <pre>{JSON.stringify(out, null, 2)}</pre>
         </aside>
       </main>
