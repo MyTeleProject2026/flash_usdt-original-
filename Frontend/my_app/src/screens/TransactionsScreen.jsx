@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { executeCatalogRoute } from "../services/catalogBridge";
+
 const ACTIONS = [
   ["transfer", "POST", "/api/token/transfer"],
   ["approve", "POST", "/api/token/approve"],
@@ -8,13 +9,15 @@ const ACTIONS = [
   ["burn", "POST", "/api/token/burn"],
   ["allowance", "GET", "/api/token/allowance"],
 ];
-export default function TransactionsScreen({ wallet, authToken, onResult }) {
+
+export default function TransactionsScreen({ wallet, authToken, onNavigate, onNotify, onResult }) {
   const [act, setAct] = useState("transfer");
   const [to, setTo] = useState(wallet);
   const [owner, setOwner] = useState(wallet);
   const [spender, setSpender] = useState(wallet);
   const [from, setFrom] = useState(wallet);
   const [amount, setAmount] = useState("10");
+
   const submit = async (e) => {
     e.preventDefault();
     const [, method, routePath] = ACTIONS.find(([k]) => k === act);
@@ -28,8 +31,11 @@ export default function TransactionsScreen({ wallet, authToken, onResult }) {
         : act === "burn"
         ? { amount }
         : { to, amount };
-    onResult(await executeCatalogRoute({ method, path: routePath }, vals, authToken));
+    const res = await executeCatalogRoute({ method, path: routePath }, vals, authToken, { tab: "transactions", action: act });
+    onResult(res);
+    onNotify(res.ok ? act + " OK" : act + " Failed", routePath, res.ok);
   };
+
   return (
     <form onSubmit={submit} className="card stack">
       <h2>Token Transactions & Allowances</h2>
@@ -43,7 +49,10 @@ export default function TransactionsScreen({ wallet, authToken, onResult }) {
       {act !== "burn" && act !== "allowance" && <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="To" />}
       {(act === "approve" || act === "allowance") && <input value={spender} onChange={(e) => setSpender(e.target.value)} placeholder="Spender" />}
       {act !== "allowance" && <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount" />}
-      <button type="submit">Execute {act}</button>
+      <div className="row">
+        <button type="submit">Execute {act}</button>
+        {!authToken && <button type="button" onClick={() => onNavigate("account")}>Set Auth Token</button>}
+      </div>
     </form>
   );
 }
