@@ -5,12 +5,75 @@ const TARGET_DIR = process.env.TARGET_DIR || "Frontend/my_app";
 const DEFAULT_WALLET = process.env.DEFAULT_WALLET || "THPvaUhoh2Qn2y9THCZML3H815hhFhn5YC";
 const FORCE_UI = String(process.env.OVERWRITE_UI || "true").toLowerCase() === "true";
 
+const SNAPSHOT_FALLBACK = {
+  contractName: "FlashUSDT",
+  contractAddress: null,
+  decimals: 6,
+  defaultWallet: DEFAULT_WALLET,
+  discoveredRoutes: [
+    "/api/auth",
+    "/api/auth/login",
+    "/api/auth/register",
+    "/api/connection",
+    "/api/health",
+    "/api/token",
+    "/api/token/allowance",
+    "/api/token/approve",
+    "/api/token/balance",
+    "/api/token/burn",
+    "/api/token/mint",
+    "/api/token/transfer",
+    "/api/token/transfer-from",
+    "/api/token/transferFrom",
+  ],
+  abiFunctions: [
+    { name: "allowance", stateMutability: "view", inputs: ["owner:address", "spender:address"] },
+    { name: "approve", stateMutability: "nonpayable", inputs: ["spender:address", "amount:uint256"] },
+    { name: "balanceOf", stateMutability: "view", inputs: ["account:address"] },
+    { name: "burn", stateMutability: "nonpayable", inputs: ["amount:uint256"] },
+    { name: "decimals", stateMutability: "view", inputs: [] },
+    { name: "mint", stateMutability: "nonpayable", inputs: ["account:address", "amount:uint256"] },
+    { name: "name", stateMutability: "view", inputs: [] },
+    { name: "symbol", stateMutability: "view", inputs: [] },
+    { name: "totalSupply", stateMutability: "view", inputs: [] },
+    { name: "transfer", stateMutability: "nonpayable", inputs: ["recipient:address", "amount:uint256"] },
+    { name: "transferFrom", stateMutability: "nonpayable", inputs: ["sender:address", "recipient:address", "amount:uint256"] },
+  ],
+};
+
 function normalizeUrl(raw) {
   let s = String(raw || "").trim();
   const md = s.match(/\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/i);
   if (md) s = md[1];
   s = s.replace(/^[<("']+|[>)"']+$/g, "").replace(/\/+$/, "");
   return /^https?:\/\//i.test(s) ? s : "https://flash-usdt-i41s.onrender.com";
+}
+
+function normalizeApiPath(rawPath) {
+  let p = String(rawPath || "/").trim();
+  if (!p.startsWith("/")) p = "/" + p;
+  p = p.replace(/\/{2,}/g, "/");
+  if (p.startsWith("/api/api/")) p = p.replace(/^\/api\/api\//, "/api/");
+  if (!p.startsWith("/api/")) {
+    const map = {
+      "/health": "/api/health",
+      "/connection": "/api/connection",
+      "/auth": "/api/auth",
+      "/login": "/api/auth/login",
+      "/register": "/api/auth/register",
+      "/token": "/api/token",
+      "/balance": "/api/token/balance",
+      "/allowance": "/api/token/allowance",
+      "/approve": "/api/token/approve",
+      "/transfer": "/api/token/transfer",
+      "/transferFrom": "/api/token/transferFrom",
+      "/transfer-from": "/api/token/transfer-from",
+      "/mint": "/api/token/mint",
+      "/burn": "/api/token/burn",
+    };
+    if (map[p]) p = map[p];
+  }
+  return p;
 }
 
 const BACKEND_URL = normalizeUrl(process.env.BACKEND_URL);
@@ -39,6 +102,26 @@ function walk(root) {
   return files.sort();
 }
 
+function readExistingSnapshot() {
+  const snapPath = path.join(TARGET_DIR, "src/archive/originalSnapshot.json");
+  if (!fs.existsSync(snapPath)) return SNAPSHOT_FALLBACK;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(snapPath, "utf8"));
+    return {
+      ...SNAPSHOT_FALLBACK,
+      ...parsed,
+      discoveredRoutes: Array.isArray(parsed.discoveredRoutes) && parsed.discoveredRoutes.length
+        ? parsed.discoveredRoutes
+        : SNAPSHOT_FALLBACK.discoveredRoutes,
+      abiFunctions: Array.isArray(parsed.abiFunctions) && parsed.abiFunctions.length
+        ? parsed.abiFunctions
+        : SNAPSHOT_FALLBACK.abiFunctions,
+    };
+  } catch (_) {
+    return SNAPSHOT_FALLBACK;
+  }
+}
+
 function writeFile(rel, content, force = false) {
   const full = path.join(TARGET_DIR, rel);
   if (fs.existsSync(full) && !force) return;
@@ -46,7 +129,7 @@ function writeFile(rel, content, force = false) {
   fs.writeFileSync(full, content);
 }
 
-function scanBackend() {
+function scanBackend(snapshot) {
   const files = walk("backend");
   const modules = [];
   const routeMap = new Map();
@@ -105,7 +188,7 @@ function scanBackend() {
     const fileRoutes = [];
     for (const m of src.matchAll(routeRe)) {
       const method = m[1].toUpperCase();
-      const routePath = m[3];
+      const routePath = normalizeApiPath(m[3]);
       fileRoutes.push({ method, path: routePath, file: f });
       const key = `${method} ${routePath}`;
       if (!routeMap.has(key)) {
@@ -113,7 +196,7 @@ function scanBackend() {
           method,
           path: routePath,
           files: [f],
-          requiresAuth: /auth|verifyToken|requireAuth|jwt/i.test(src),
+          requiresAuth: /auth|verifyToken|requireAuth|jwt/i.test(src) && !routePath.includes("/login") && !routePath.includes("/register") && !routePath.includes("/health"),
         });
       }
     }
@@ -121,39 +204,58 @@ function scanBackend() {
     modules.push({ file: f, imports, exports: Array.from(exportsFound).sort(), routes: fileRoutes });
   }
 
-  const defaults = [
+  const seedRoutes = [
     ["GET", "/api/health"],
+    ["GET", "/api/connection"],
+    ["GET", "/api/auth"],
+    ["POST", "/api/auth/login"],
+    ["POST", "/api/auth/register"],
+    ["GET", "/api/token"],
     ["GET", "/api/token/balance"],
     ["GET", "/api/token/allowance"],
     ["POST", "/api/token/approve"],
     ["POST", "/api/token/transfer"],
     ["POST", "/api/token/transferFrom"],
+    ["POST", "/api/token/transfer-from"],
     ["POST", "/api/token/mint"],
     ["POST", "/api/token/burn"],
-    ["POST", "/api/auth/login"],
-    ["POST", "/api/auth/register"],
   ];
-  for (const [method, p] of defaults) {
+  for (const [method, rawP] of seedRoutes) {
+    const p = normalizeApiPath(rawP);
     const k = `${method} ${p}`;
     if (!routeMap.has(k)) {
-      routeMap.set(k, { method, path: p, files: ["spec"], requiresAuth: p.includes("token/") && method !== "GET" });
+      routeMap.set(k, {
+        method,
+        path: p,
+        files: ["snapshot"],
+        requiresAuth: p.includes("/token/") && method !== "GET",
+      });
+    }
+  }
+  for (const rawP of snapshot.discoveredRoutes || []) {
+    const p = normalizeApiPath(rawP);
+    const method = p.includes("/login") || p.includes("/register") ? "POST" : "GET";
+    const k = `${method} ${p}`;
+    if (!routeMap.has(k)) {
+      routeMap.set(k, { method, path: p, files: ["originalSnapshot.json"], requiresAuth: false });
     }
   }
 
   return {
     fileCount: files.length,
     modules,
-    routes: Array.from(routeMap.values()),
+    routes: Array.from(routeMap.values()).sort((a, b) => `${a.path} ${a.method}`.localeCompare(`${b.path} ${b.method}`)),
     handlers: Array.from(handlers).sort(),
     integrations: Array.from(integrationHints).sort(),
   };
 }
 
-function scanTokenDev() {
+function scanTokenDev(snapshot) {
   const files = walk("token_dev");
   const contracts = [];
   const solidityFiles = [];
   const abiFunctions = [];
+
   const norm = (ps = []) =>
     ps.map((p, i) => ({
       name: p.name || `arg${i}`,
@@ -184,8 +286,9 @@ function scanTokenDev() {
     } catch (_) {
       continue;
     }
-    if (j && Array.isArray(j.abi)) {
-      const abi = j.abi.map((e) => ({
+    const rawAbi = Array.isArray(j) ? j : Array.isArray(j?.abi) ? j.abi : null;
+    if (rawAbi) {
+      const abi = rawAbi.map((e) => ({
         type: e.type || "function",
         name: e.name || "",
         stateMutability: e.stateMutability || "",
@@ -196,13 +299,13 @@ function scanTokenDev() {
       const fns = abi.filter((x) => x.type === "function");
       abiFunctions.push(...fns.map((fn) => fn.signature));
       const networks = Object.fromEntries(
-        Object.entries(j.networks || {})
+        Object.entries(j?.networks || {})
           .filter(([, v]) => v && v.address)
           .map(([k, v]) => [k, v.address])
       );
       contracts.push({
         file: f,
-        contractName: j.contractName || path.basename(f, ".json"),
+        contractName: j?.contractName || path.basename(f, ".json"),
         networks,
         functions: fns,
         abi,
@@ -210,27 +313,66 @@ function scanTokenDev() {
     }
   }
 
+  // Always provide a snapshot-backed archived ABI entry when token_dev has no deployed contract addresses
+  const fallbackFns = (snapshot.abiFunctions || []).map((fn) => {
+    const inputs = (fn.inputs || []).map((spec, idx) => {
+      const [name, type] = String(spec).split(":");
+      return { name: name || `arg${idx}`, type: type || spec, internalType: type || spec, indexed: false };
+    });
+    return {
+      type: "function",
+      name: fn.name,
+      stateMutability: fn.stateMutability || "nonpayable",
+      inputs,
+      outputs: fn.stateMutability === "view" ? [{ name: "", type: "uint256", internalType: "uint256", indexed: false }] : [],
+      signature: `${fn.name}(${inputs.map((x) => x.type).join(",")})`,
+    };
+  });
+
+  if (!contracts.length) {
+    contracts.push({
+      file: "src/archive/originalSnapshot.json",
+      contractName: snapshot.contractName || "FlashUSDT",
+      networks: {},
+      archivedOnly: true,
+      functions: fallbackFns,
+      abi: fallbackFns,
+    });
+  }
+
+  const allSigs = Array.from(
+    new Set([
+      ...abiFunctions,
+      ...fallbackFns.map((fn) => fn.signature),
+    ])
+  );
+
   return {
     fileCount: files.length,
     contracts,
     solidityFiles,
-    abiFunctions: Array.from(new Set(abiFunctions)),
+    abiFunctions: allSigs,
   };
 }
 
 (async () => {
-  const backend = scanBackend();
-  const tokenDev = scanTokenDev();
-  const capabilities = {};
+  const snapshot = readExistingSnapshot();
+  const backend = scanBackend(snapshot);
+  const tokenDev = scanTokenDev(snapshot);
+  const capabilities = { ...(snapshot.capabilities || {}) };
 
   for (const r of backend.routes) {
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), 5000);
     try {
       const res = await fetch(`${BACKEND_URL}${r.path}`, { method: "OPTIONS", signal: ac.signal });
-      capabilities[r.path] = { reachable: true, status: res.status };
+      capabilities[r.path] = {
+        reachable: true,
+        status: res.status,
+        allow: res.headers.get("allow") || res.headers.get("access-control-allow-methods") || "",
+      };
     } catch (_) {
-      capabilities[r.path] = { reachable: false, status: 0 };
+      if (!capabilities[r.path]) capabilities[r.path] = { reachable: false, status: 0, allow: "" };
     } finally {
       clearTimeout(timer);
     }
@@ -241,12 +383,17 @@ function scanTokenDev() {
 
   const catalog = {
     generatedAt: new Date().toISOString(),
-    commitSha: process.env.GITHUB_SHA || "",
+    commitSha: process.env.GITHUB_SHA || snapshot.commitSha || "",
     backendUrl: BACKEND_URL,
-    defaultWallet: DEFAULT_WALLET,
-    contractName: primaryContract?.contractName || "FlashUSDT",
+    defaultWallet: snapshot.defaultWallet || DEFAULT_WALLET,
+    decimals: snapshot.decimals || 6,
+    contractName: primaryContract?.contractName || snapshot.contractName || "FlashUSDT",
     contractAddress,
-    readOnlySources: { backendFiles: backend.fileCount, tokenDevFiles: tokenDev.fileCount },
+    archivedContractOnly: !contractAddress,
+    readOnlySources: {
+      backendFiles: backend.fileCount || snapshot.backendFileCount || 0,
+      tokenDevFiles: tokenDev.fileCount || snapshot.tokenDevFileCount || 0,
+    },
     backend,
     tokenDev,
     capabilities,
@@ -259,9 +406,11 @@ function scanTokenDev() {
       {
         generatedAt: catalog.generatedAt,
         backendUrl: BACKEND_URL,
-        defaultWallet: DEFAULT_WALLET,
+        defaultWallet: catalog.defaultWallet,
+        decimals: catalog.decimals,
         contractName: catalog.contractName,
         contractAddress,
+        archivedContractOnly: catalog.archivedContractOnly,
         routes: backend.routes.map((r) => r.path),
         handlers: backend.handlers,
         integrations: backend.integrations,
@@ -336,13 +485,20 @@ function cleanUrl(raw) {
   s = s.replace(/^[<("']+|[>)"']+$/g, "").replace(/\\/+$/, "");
   return /^https?:\\/\\//i.test(s) ? s : FALLBACK;
 }
+function cleanRoute(raw) {
+  let p = String(raw || "/").trim();
+  if (!p.startsWith("/")) p = "/" + p;
+  p = p.replace(/\\/+/g, "/");
+  if (p.startsWith("/api/api/")) p = p.replace(/^\\/api\\/api\\//, "/api/");
+  return p;
+}
 export const BASE_URL = cleanUrl(import.meta.env?.VITE_API_URL || catalog.backendUrl || FALLBACK);
 export const getToken = () => (typeof localStorage !== "undefined" ? localStorage.getItem("token") || "" : "");
 export function setToken(t) {
   if (typeof localStorage !== "undefined") localStorage.setItem("token", String(t || "").trim());
 }
 export async function callApi(route, { method = "GET", query = null, body = null } = {}) {
-  const p = String(route || "/").startsWith("/") ? route : "/" + route;
+  const p = cleanRoute(route);
   const qs = query ? "?" + new URLSearchParams(query).toString() : "";
   const token = getToken();
   const headers = {
@@ -371,6 +527,7 @@ async function req(route, opts = {}) {
 }
 export const api = {
   health: () => req("/api/health"),
+  connection: () => req("/api/connection"),
   register: (body) => req("/api/auth/register", { method: "POST", body }),
   login: (body) => req("/api/auth/login", { method: "POST", body }),
   getBalance: (address) => req("/api/token/balance", { query: { address } }),
@@ -518,8 +675,10 @@ export function getCatalogSummary() {
     generatedAt: catalog.generatedAt || "",
     backendUrl: BASE_URL,
     defaultWallet: catalog.defaultWallet || "",
+    decimals: catalog.decimals || 6,
     contractName: catalog.contractName || "FlashUSDT",
     contractAddress: catalog.contractAddress || null,
+    archivedContractOnly: Boolean(catalog.archivedContractOnly),
     readOnlySources: catalog.readOnlySources || {},
     integrations: catalog.backend?.integrations || [],
     routes: catalog.backend?.routes || [],
@@ -542,7 +701,7 @@ export function resolveContractAddress(contract, opts = {}) {
     if (nets[k]) return nets[k];
   }
   const firstNet = Object.values(nets).find(Boolean);
-  return firstNet || catalog?.contractAddress || "";
+  return firstNet || catalog?.contractAddress || "archived-no-address";
 }
 
 export function inferRouteFields(route) {
@@ -559,7 +718,7 @@ export function inferRouteFields(route) {
   } else if (p.includes("approve")) {
     f.push({ name: "spender", placeholder: "spender" });
     f.push({ name: "amount", placeholder: "amount" });
-  } else if (p.includes("transferfrom")) {
+  } else if (p.includes("transfer-from") || p.includes("transferfrom")) {
     f.push({ name: "from", placeholder: "from" });
     f.push({ name: "to", placeholder: "to" });
     f.push({ name: "amount", placeholder: "amount" });
@@ -568,7 +727,7 @@ export function inferRouteFields(route) {
     f.push({ name: "amount", placeholder: "amount" });
   } else if (p.includes("burn")) {
     f.push({ name: "amount", placeholder: "amount" });
-  } else if (p.includes("login") || p.includes("auth")) {
+  } else if (p.includes("login") || p.includes("register")) {
     f.push({ name: "email", placeholder: "email" });
     f.push({ name: "password", placeholder: "password" });
   } else if (m !== "GET") {
@@ -577,7 +736,7 @@ export function inferRouteFields(route) {
   return f;
 }
 
-export async function executeCatalogRoute(route, values = {}, authTokenOverride = "") {
+export async function executeCatalogRoute(route, values = {}, authTokenOverride = "", meta = {}) {
   if (authTokenOverride) setToken(authTokenOverride);
   const method = (route?.method || "GET").toUpperCase();
   const resolvedPath = (route?.path || "/").replace(/:([A-Za-z0-9_]+)/g, (_, k) =>
@@ -599,6 +758,9 @@ export async function executeCatalogRoute(route, values = {}, authTokenOverride 
   });
   return {
     kind: "route",
+    tab: meta.tab || "",
+    action: meta.action || `${method} ${resolvedPath}`,
+    timestamp: new Date().toISOString(),
     request: { method, path: resolvedPath, hasToken: Boolean(authTokenOverride || getToken()) },
     durationMs: Date.now() - t0,
     ...res,
@@ -619,10 +781,12 @@ export function buildAbiCallDescriptor(contract, fn, argValues = {}, opts = {}) 
     }
     return inp.type === "bool" ? raw === "true" : raw;
   });
+  const resolvedAddr = resolveContractAddress(contract, opts);
   return {
-    contractName: contract?.contractName || "Contract",
-    contractAddress: resolveContractAddress(contract, opts),
-    networkKey: opts.networkKey || "auto",
+    contractName: contract?.contractName || "FlashUSDT",
+    contractAddress: resolvedAddr,
+    archivedOnly: resolvedAddr === "archived-no-address",
+    networkKey: opts.networkKey || "archived",
     functionName: fn?.name || "",
     signature: fn?.signature || "",
     stateMutability: fn?.stateMutability || "nonpayable",
@@ -654,10 +818,11 @@ export default function HomeScreen({ wallet, authToken, customTokens, onAddToken
     const res = await executeCatalogRoute(
       { method: "GET", path: "/api/token/balance" },
       { address: wallet, ...(tokenAddr ? { contractAddress: tokenAddr } : {}) },
-      authToken
+      authToken,
+      { tab: "home", action: "balance" }
     );
     onResult(res);
-    onNotify(res.ok ? "Balance Updated" : "Balance Failed", tokenAddr || "Default");
+    onNotify(res.ok ? "Balance Updated" : "Balance Failed", tokenAddr || "Default", res.ok);
   };
   return (
     <section className="stack">
@@ -676,7 +841,7 @@ export default function HomeScreen({ wallet, authToken, customTokens, onAddToken
         <h3>Add Contract Token</h3>
         <div className="row">
           <input value={symbol} onChange={(e) => setSymbol(e.target.value)} placeholder="Symbol" style={{ maxWidth: 110 }} />
-          <input value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="Contract address" style={{ flex: 1, minWidth: 180 }} />
+          <input value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="Contract address (optional)" style={{ flex: 1, minWidth: 180 }} />
           <button type="submit">Add</button>
         </div>
       </form>
@@ -719,9 +884,9 @@ export default function MintBurnScreen({ wallet, authToken, customTokens, onNavi
       mode === "mint"
         ? { to, amount, ...(contractAddress ? { contractAddress } : {}) }
         : { amount, ...(contractAddress ? { contractAddress } : {}) };
-    const res = await executeCatalogRoute({ method: "POST", path: route }, body, authToken);
+    const res = await executeCatalogRoute({ method: "POST", path: route }, body, authToken, { tab: "mint-burn", action: mode });
     onResult(res);
-    onNotify(res.ok ? mode.toUpperCase() + " Sent" : mode.toUpperCase() + " Failed", route);
+    onNotify(res.ok ? mode.toUpperCase() + " Sent" : mode.toUpperCase() + " Failed", route, res.ok);
   };
   return (
     <form onSubmit={run} className="card stack">
@@ -732,7 +897,7 @@ export default function MintBurnScreen({ wallet, authToken, customTokens, onNavi
         <button type="button" onClick={() => onNavigate("home")}>Home</button>
         <button type="button" onClick={() => onNavigate("transactions")}>Transaction</button>
       </div>
-      <input value={contractAddress} onChange={(e) => setContractAddress(e.target.value)} placeholder="Contract address" />
+      <input value={contractAddress} onChange={(e) => setContractAddress(e.target.value)} placeholder="Contract address (optional)" />
       {mode === "mint" && <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="Recipient" />}
       <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount" />
       <button type="submit">Execute {mode}</button>
@@ -755,7 +920,7 @@ const ACTIONS = [
   ["burn", "POST", "/api/token/burn"],
   ["allowance", "GET", "/api/token/allowance"],
 ];
-export default function TransactionsScreen({ wallet, authToken, onResult }) {
+export default function TransactionsScreen({ wallet, authToken, onNavigate, onNotify, onResult }) {
   const [act, setAct] = useState("transfer");
   const [to, setTo] = useState(wallet);
   const [owner, setOwner] = useState(wallet);
@@ -775,7 +940,9 @@ export default function TransactionsScreen({ wallet, authToken, onResult }) {
         : act === "burn"
         ? { amount }
         : { to, amount };
-    onResult(await executeCatalogRoute({ method, path: routePath }, vals, authToken));
+    const res = await executeCatalogRoute({ method, path: routePath }, vals, authToken, { tab: "transactions", action: act });
+    onResult(res);
+    onNotify(res.ok ? act + " OK" : act + " Failed", routePath, res.ok);
   };
   return (
     <form onSubmit={submit} className="card stack">
@@ -790,7 +957,10 @@ export default function TransactionsScreen({ wallet, authToken, onResult }) {
       {act !== "burn" && act !== "allowance" && <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="To" />}
       {(act === "approve" || act === "allowance") && <input value={spender} onChange={(e) => setSpender(e.target.value)} placeholder="Spender" />}
       {act !== "allowance" && <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount" />}
-      <button type="submit">Execute {act}</button>
+      <div className="row">
+        <button type="submit">Execute {act}</button>
+        {!authToken && <button type="button" onClick={() => onNavigate("account")}>Set Auth Token</button>}
+      </div>
     </form>
   );
 }
@@ -817,7 +987,7 @@ function RouteCard({ route, wallet, authToken, onResult }) {
       } catch (_) {}
       delete p.payloadJson;
     }
-    onResult(await executeCatalogRoute(route, p, authToken));
+    onResult(await executeCatalogRoute(route, p, authToken, { tab: "explorer", action: route.path }));
   };
   return (
     <form onSubmit={run} className="card stack">
@@ -849,6 +1019,9 @@ function AbiCard({ c, fn, wallet, customAddress, networkKey, onResult }) {
         e.preventDefault();
         onResult({
           kind: "abi-preview",
+          tab: "explorer",
+          action: fn.signature || fn.name,
+          timestamp: new Date().toISOString(),
           ok: true,
           status: 200,
           data: buildAbiCallDescriptor(c, fn, args, { customAddress, networkKey }),
@@ -879,7 +1052,7 @@ export default function CatalogExplorerScreen({ wallet, authToken, onResult }) {
   const [q, setQ] = useState("");
   const [cIdx, setCIdx] = useState(0);
   const [customAddress, setCustomAddress] = useState("");
-  const [networkKey, setNetworkKey] = useState("auto");
+  const [networkKey, setNetworkKey] = useState("archived");
   const ql = q.trim().toLowerCase();
   const c = s.contracts[cIdx] || null;
   return (
@@ -918,15 +1091,14 @@ export default function CatalogExplorerScreen({ wallet, authToken, onResult }) {
               <input
                 value={customAddress}
                 onChange={(e) => setCustomAddress(e.target.value)}
-                placeholder="Published contract address"
+                placeholder="Archived ABI (no deployed address needed)"
                 style={{ flex: 1, minWidth: 200 }}
               />
               <select value={networkKey} onChange={(e) => setNetworkKey(e.target.value)}>
+                <option value="archived">archived</option>
                 <option value="auto">auto</option>
                 <option value="tron">tron</option>
-                <option value="728126428">728126428</option>
                 <option value="mainnet">mainnet</option>
-                <option value="1">1</option>
               </select>
             </div>
             {(c.functions || [])
@@ -944,7 +1116,7 @@ export default function CatalogExplorerScreen({ wallet, authToken, onResult }) {
               ))}
           </div>
         ) : (
-          <div className="card">No ABI contracts in token_dev.</div>
+          <div className="card">No ABI functions available.</div>
         ))}
 
       {sec === "imports" &&
@@ -962,7 +1134,7 @@ export default function CatalogExplorerScreen({ wallet, authToken, onResult }) {
         s.contracts.map((x) => (
           <div key={x.file} className="card stack">
             <strong>{x.contractName}</strong>
-            <small>{x.file}</small>
+            <small>{x.file} {x.archivedOnly ? "· archived ABI (no address)" : ""}</small>
             <pre>{JSON.stringify(x.networks || {}, null, 2)}</pre>
           </div>
         ))}
@@ -975,7 +1147,22 @@ export default function CatalogExplorerScreen({ wallet, authToken, onResult }) {
 
   writeFile(
     "src/screens/AccountScreen.jsx",
-    `export default function AccountScreen({ wallet, onWalletChange, token, onTokenChange, onSaveToken, summary, onNavigate }) {
+    `import { useState } from "react";
+import { executeCatalogRoute } from "../services/catalogBridge";
+export default function AccountScreen({ wallet, onWalletChange, token, onTokenChange, onSaveToken, summary, onNavigate, onResult, onNotify }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const login = async (e) => {
+    e.preventDefault();
+    const res = await executeCatalogRoute({ method: "POST", path: "/api/auth/login" }, { email, password }, token, { tab: "account", action: "login" });
+    const nextToken = res.data?.token || res.data?.accessToken || res.data?.data?.token || "";
+    if (nextToken) {
+      onTokenChange(nextToken);
+      onSaveToken(nextToken);
+    }
+    onResult(res);
+    onNotify(res.ok ? "Login OK" : "Login Failed", "/api/auth/login", res.ok);
+  };
   return (
     <section className="stack">
       <div className="card stack">
@@ -983,15 +1170,22 @@ export default function CatalogExplorerScreen({ wallet, authToken, onResult }) {
         <input value={wallet} onChange={(e) => onWalletChange(e.target.value)} placeholder="Address" />
         <input value={token} onChange={(e) => onTokenChange(e.target.value)} placeholder="Bearer token" />
         <div className="row">
-          <button type="button" onClick={onSaveToken}>Save Token</button>
+          <button type="button" onClick={() => onSaveToken(token)}>Save Token</button>
           <button type="button" onClick={() => onNavigate("home")}>Home</button>
           <button type="button" onClick={() => onNavigate("explorer")}>Explorer</button>
         </div>
       </div>
+      <form onSubmit={login} className="card stack">
+        <h3>Login for Protected Routes</h3>
+        <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" />
+        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" />
+        <button type="submit">POST /api/auth/login</button>
+      </form>
       <div className="card stack">
         <h3>Archived Summary</h3>
         <small>Backend: {summary.backendUrl}</small>
-        <small>Routes: {summary.routes.length} · Modules: {summary.modules.length} · Contracts: {summary.contracts.length}</small>
+        <small>Contract: {summary.contractName} ({summary.archivedContractOnly ? "archived ABI only" : summary.contractAddress})</small>
+        <small>Routes: {summary.routes.length} · Modules: {summary.modules.length} · ABI fns: {summary.abiFunctions.length}</small>
         {(summary.integrations || []).length > 0 && <small>Integrations: {summary.integrations.join(", ")}</small>}
       </div>
     </section>
@@ -1042,10 +1236,11 @@ export default function App() {
       return next;
     });
 
-  const saveToken = () => {
-    setToken(token);
+  const saveToken = (nextToken = token) => {
+    setToken(nextToken);
+    setTokenState(String(nextToken || "").trim());
     notify("Session", "Token updated");
-    setOut({ ok: true, status: 200, data: { tokenSaved: true } });
+    setOut({ tab: "account", action: "saveToken", timestamp: new Date().toISOString(), ok: true, status: 200, data: { tokenSaved: true } });
   };
 
   useEffect(() => {
@@ -1082,8 +1277,18 @@ export default function App() {
               onResult={setOut}
             />
           )}
-          {tab === "transactions" && <TransactionsScreen wallet={wallet} authToken={token} onResult={setOut} />}
-          {tab === "explorer" && <CatalogExplorerScreen wallet={wallet} authToken={token} onResult={setOut} />}
+          {tab === "transactions" && (
+            <TransactionsScreen
+              wallet={wallet}
+              authToken={token}
+              onNavigate={setTab}
+              onNotify={notify}
+              onResult={setOut}
+            />
+          )}
+          {tab === "explorer" && (
+            <CatalogExplorerScreen wallet={wallet} authToken={token} onResult={setOut} />
+          )}
           {tab === "account" && (
             <AccountScreen
               wallet={wallet}
@@ -1093,11 +1298,16 @@ export default function App() {
               onSaveToken={saveToken}
               summary={s}
               onNavigate={setTab}
+              onResult={setOut}
+              onNotify={notify}
             />
           )}
         </section>
         <aside className="card">
-          <h3>Response</h3>
+          <div className="row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
+            <h3 style={{ margin: 0 }}>Response</h3>
+            {out && <button type="button" onClick={() => setOut(null)}>Clear</button>}
+          </div>
           <pre>{JSON.stringify(out, null, 2)}</pre>
         </aside>
       </main>
