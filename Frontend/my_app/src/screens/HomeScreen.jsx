@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { executeCatalogRoute } from "../services/catalogBridge";
+
 export default function HomeScreen({ wallet, authToken, customTokens, onAddToken, onNavigate, onNotify, onResult }) {
   const [addr, setAddr] = useState("");
   const [symbol, setSymbol] = useState("CUSTOM");
+
   const addToken = (e) => {
     e.preventDefault();
     const clean = addr.trim();
@@ -11,15 +13,18 @@ export default function HomeScreen({ wallet, authToken, customTokens, onAddToken
     setAddr("");
     onNotify("Token Added", clean);
   };
+
   const probe = async (tokenAddr) => {
     const res = await executeCatalogRoute(
       { method: "GET", path: "/api/token/balance" },
       { address: wallet, ...(tokenAddr ? { contractAddress: tokenAddr } : {}) },
-      authToken
+      authToken,
+      { tab: "home", action: "balance" }
     );
     onResult(res);
-    onNotify(res.ok ? "Balance Updated" : "Balance Failed", tokenAddr || "Default");
+    onNotify(res.ok ? "Balance Updated" : "Balance Failed", tokenAddr || "Default", res.ok);
   };
+
   return (
     <section className="stack">
       <div className="card stack">
@@ -37,7 +42,7 @@ export default function HomeScreen({ wallet, authToken, customTokens, onAddToken
         <h3>Add Contract Token</h3>
         <div className="row">
           <input value={symbol} onChange={(e) => setSymbol(e.target.value)} placeholder="Symbol" style={{ maxWidth: 110 }} />
-          <input value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="Contract address" style={{ flex: 1, minWidth: 180 }} />
+          <input value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="Contract address (optional)" style={{ flex: 1, minWidth: 180 }} />
           <button type="submit">Add</button>
         </div>
       </form>
