@@ -15,7 +15,7 @@ function RouteCard({ route, wallet, authToken, onResult }) {
       } catch (_) {}
       delete p.payloadJson;
     }
-    onResult(await executeCatalogRoute(route, p, authToken));
+    onResult(await executeCatalogRoute(route, p, authToken, { tab: "explorer", action: route.path }));
   };
   return (
     <form onSubmit={run} className="card stack">
@@ -47,6 +47,9 @@ function AbiCard({ c, fn, wallet, customAddress, networkKey, onResult }) {
         e.preventDefault();
         onResult({
           kind: "abi-preview",
+          tab: "explorer",
+          action: fn.signature || fn.name,
+          timestamp: new Date().toISOString(),
           ok: true,
           status: 200,
           data: buildAbiCallDescriptor(c, fn, args, { customAddress, networkKey }),
@@ -77,9 +80,10 @@ export default function CatalogExplorerScreen({ wallet, authToken, onResult }) {
   const [q, setQ] = useState("");
   const [cIdx, setCIdx] = useState(0);
   const [customAddress, setCustomAddress] = useState("");
-  const [networkKey, setNetworkKey] = useState("auto");
+  const [networkKey, setNetworkKey] = useState("archived");
   const ql = q.trim().toLowerCase();
   const c = s.contracts[cIdx] || null;
+
   return (
     <section className="stack">
       <div className="card stack">
@@ -116,33 +120,24 @@ export default function CatalogExplorerScreen({ wallet, authToken, onResult }) {
               <input
                 value={customAddress}
                 onChange={(e) => setCustomAddress(e.target.value)}
-                placeholder="Published contract address"
+                placeholder="Archived ABI (no deployed address needed)"
                 style={{ flex: 1, minWidth: 200 }}
               />
               <select value={networkKey} onChange={(e) => setNetworkKey(e.target.value)}>
+                <option value="archived">archived</option>
                 <option value="auto">auto</option>
                 <option value="tron">tron</option>
-                <option value="728126428">728126428</option>
                 <option value="mainnet">mainnet</option>
-                <option value="1">1</option>
               </select>
             </div>
             {(c.functions || [])
               .filter((fn) => !ql || fn.signature.toLowerCase().includes(ql))
               .map((fn) => (
-                <AbiCard
-                  key={fn.signature}
-                  c={c}
-                  fn={fn}
-                  wallet={wallet}
-                  customAddress={customAddress}
-                  networkKey={networkKey}
-                  onResult={onResult}
-                />
+                <AbiCard key={fn.signature} c={c} fn={fn} wallet={wallet} customAddress={customAddress} networkKey={networkKey} onResult={onResult} />
               ))}
           </div>
         ) : (
-          <div className="card">No ABI contracts in token_dev.</div>
+          <div className="card">No ABI functions available.</div>
         ))}
 
       {sec === "imports" &&
@@ -160,7 +155,7 @@ export default function CatalogExplorerScreen({ wallet, authToken, onResult }) {
         s.contracts.map((x) => (
           <div key={x.file} className="card stack">
             <strong>{x.contractName}</strong>
-            <small>{x.file}</small>
+            <small>{x.file} {x.archivedOnly ? "· archived ABI (no address)" : ""}</small>
             <pre>{JSON.stringify(x.networks || {}, null, 2)}</pre>
           </div>
         ))}
