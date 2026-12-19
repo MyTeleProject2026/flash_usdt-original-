@@ -1,30 +1,18 @@
-const BASE_URL = import.meta.env.VITE_API_URL || "https://flash-usdt-backend.onrender.com";
-
-async function request(path, options = {}) {
-  const token = localStorage.getItem("token");
-  const res = await fetch(`${BASE_URL}${path}`, {
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(options.headers || {}),
-    },
-    ...options,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.message || `Request failed (${res.status})`);
-  return data;
+import { callApi } from "../services/apiClient";
+async function req(route, opts = {}) {
+  const r = await callApi(route, opts);
+  if (!r.ok) throw new Error(r.data?.message || "Request failed (" + r.status + ")");
+  return r.data;
 }
-
 export const api = {
-  health: () => request("/api/health"),
-  register: (body) => request("/api/auth/register", { method: "POST", body: JSON.stringify(body) }),
-  login: (body) => request("/api/auth/login", { method: "POST", body: JSON.stringify(body) }),
-  getBalance: (address) => request(`/api/token/balance?address=${encodeURIComponent(address)}`),
-  getAllowance: (owner, spender) =>
-    request(`/api/token/allowance?owner=${encodeURIComponent(owner)}&spender=${encodeURIComponent(spender)}`),
-  transfer: (body) => request("/api/token/transfer", { method: "POST", body: JSON.stringify(body) }),
-  transferFrom: (body) => request("/api/token/transferFrom", { method: "POST", body: JSON.stringify(body) }),
-  approve: (body) => request("/api/token/approve", { method: "POST", body: JSON.stringify(body) }),
-  mint: (body) => request("/api/token/mint", { method: "POST", body: JSON.stringify(body) }),
-  burn: (body) => request("/api/token/burn", { method: "POST", body: JSON.stringify(body) }),
+  health: () => req("/api/health"),
+  register: (body) => req("/api/auth/register", { method: "POST", body }),
+  login: (body) => req("/api/auth/login", { method: "POST", body }),
+  getBalance: (address) => req("/api/token/balance", { query: { address } }),
+  getAllowance: (owner, spender) => req("/api/token/allowance", { query: { owner, spender } }),
+  transfer: (body) => req("/api/token/transfer", { method: "POST", body }),
+  transferFrom: (body) => req("/api/token/transferFrom", { method: "POST", body }),
+  approve: (body) => req("/api/token/approve", { method: "POST", body }),
+  mint: (body) => req("/api/token/mint", { method: "POST", body }),
+  burn: (body) => req("/api/token/burn", { method: "POST", body }),
 };

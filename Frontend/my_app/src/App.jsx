@@ -1,25 +1,102 @@
-import { useEffect, useState } from "react";
-import manifest from "./archive/analysisManifest.json";
-import { callApi } from "./services/apiClient";
+import { useEffect, useMemo, useState } from "react";
+import { callApi, getToken, setToken } from "./services/apiClient";
+import { getCatalogSummary } from "./services/catalogBridge";
+import MobNavBar from "./components/MobNavBar";
+import NotificationCenter from "./components/NotificationCenter";
+import HomeScreen from "./screens/HomeScreen";
+import MintBurnScreen from "./screens/MintBurnScreen";
 import TransactionsScreen from "./screens/TransactionsScreen";
-const TABS = ["dashboard","balances","transactions","endpoints","auth"];
+import CatalogExplorerScreen from "./screens/CatalogExplorerScreen";
+import AccountScreen from "./screens/AccountScreen";
+
 export default function App() {
-  const [tab, setTab] = useState("dashboard");
-  const [wallet, setWallet] = useState(manifest.defaultWallet || "");
-  const [token, setToken] = useState(() => localStorage.getItem("token") || "");
+  const s = useMemo(() => getCatalogSummary(), []);
+  const [tab, setTab] = useState("home");
+  const [wallet, setWallet] = useState(s.defaultWallet || "");
+  const [token, setTokenState] = useState(() => getToken());
+  const [customTokens, setCustomTokens] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("customTokens") || "[]");
+    } catch (_) {
+      return [];
+    }
+  });
+  const [notices, setNotices] = useState([]);
   const [out, setOut] = useState(null);
   const [health, setHealth] = useState(null);
-  const loadBalance = async () => setOut(await callApi("/api/token/balance", { query: { address: wallet } }));
-  useEffect(() => { callApi("/api/health").then(setHealth).catch(()=>{}); }, []);
-  const saveToken = () => { localStorage.setItem("token", token.trim()); setOut({ ok: true, status: 200, data: { tokenSaved: true } }); };
-  return (<div className="shell"><header className="bar"><strong>{manifest.contractName} Console</strong><span className="pill">{health?.ok ? "API Online" : "API Check"}</span></header>
-    <nav className="tabs">{TABS.map(t => <button key={t} className={tab===t?"active":""} onClick={()=>setTab(t)}>{t}</button>)}</nav>
-    <main className="grid"><section className="stack">
-      <div className="card row"><input value={wallet} onChange={e=>setWallet(e.target.value)} style={{flex:1}} /><button onClick={loadBalance}>Read Balance</button></div>
-      {tab==="dashboard" && <div className="card stack"><h2>Overview</h2><p>Backend: {manifest.backendUrl}</p><p>Contract: {manifest.contractAddress || "Not in artifact"}</p><p>Routes: {manifest.routes.length} · ABI fns: {manifest.abiFunctions.length}</p></div>}
-      {tab==="balances" && <div className="card stack"><h2>Balances</h2><pre>{JSON.stringify(out?.data ?? null, null, 2)}</pre></div>}
-      {tab==="transactions" && <TransactionsScreen wallet={wallet} onResult={setOut} />}
-      {tab==="endpoints" && <div className="card stack"><h2>Discovered Backend Routes</h2><ul>{manifest.routes.map(r => <li key={r}><code>{r}</code> — {manifest.capabilities?.[r]?.status ?? 0}</li>)}</ul></div>}
-      {tab==="auth" && <div className="card stack"><h2>Bearer Token</h2><input value={token} onChange={e=>setToken(e.target.value)} placeholder="Paste token" /><button onClick={saveToken}>Save Token</button></div>}
-    </section><aside className="card"><h3>Response</h3><pre>{JSON.stringify(out, null, 2)}</pre></aside></main></div>);
+
+  const notify = (title, detail, ok = true) =>
+    setNotices((n) => [{ title, detail, ok }, ...n].slice(0, 20));
+
+  const addToken = (t) =>
+    setCustomTokens((prev) => {
+      const next = [t, ...prev.filter((x) => x.address !== t.address)];
+      try {
+        localStorage.setItem("customTokens", JSON.stringify(next));
+      } catch (_) {}
+      return next;
+    });
+
+  const saveToken = () => {
+    setToken(token);
+    notify("Session", "Token updated");
+    setOut({ ok: true, status: 200, data: { tokenSaved: true } });
+  };
+
+  useEffect(() => {
+    callApi("/api/health").then(setHealth).catch(() => {});
+  }, []);
+
+  return (
+    <div className="shell">
+      <header className="bar">
+        <strong>{s.contractName} Console</strong>
+        <span className="pill">{health?.ok ? "API Online" : "API Check"}</span>
+      </header>
+      <NotificationCenter items={notices} onClear={() => setNotices([])} />
+      <main className="grid">
+        <section className="stack">
+          {tab === "home" && (
+            <HomeScreen
+              wallet={wallet}
+              authToken={token}
+              customTokens={customTokens}
+              onAddToken={addToken}
+              onNavigate={setTab}
+              onNotify={notify}
+              onResult={setOut}
+            />
+          )}
+          {tab === "mint-burn" && (
+            <MintBurnScreen
+              wallet={wallet}
+              authToken={token}
+              customTokens={customTokens}
+              onNavigate={setTab}
+              onNotify={notify}
+              onResult={setOut}
+            />
+          )}
+          {tab === "transactions" && <TransactionsScreen wallet={wallet} authToken={token} onResult={setOut} />}
+          {tab === "explorer" && <CatalogExplorerScreen wallet={wallet} authToken={token} onResult={setOut} />}
+          {tab === "account" && (
+            <AccountScreen
+              wallet={wallet}
+              onWalletChange={setWallet}
+              token={token}
+              onTokenChange={setTokenState}
+              onSaveToken={saveToken}
+              summary={s}
+              onNavigate={setTab}
+            />
+          )}
+        </section>
+        <aside className="card">
+          <h3>Response</h3>
+          <pre>{JSON.stringify(out, null, 2)}</pre>
+        </aside>
+      </main>
+      <MobNavBar tab={tab} onSelect={setTab} unread={notices.length} />
+    </div>
+  );
 }

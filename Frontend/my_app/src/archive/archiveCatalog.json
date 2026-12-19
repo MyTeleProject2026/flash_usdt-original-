@@ -1,0 +1,962 @@
+{
+  "generatedAt": "2026-12-19T00:44:23.979Z",
+  "commitSha": "4301f9a98befc00d476c9bbadea0ea860ad9a777",
+  "backendUrl": "https://flash-usdt-i41s.onrender.com",
+  "defaultWallet": "THPvaUhoh2Qn2y9THCZML3H815hhFhn5YC",
+  "contractName": "FlashUSDT",
+  "contractAddress": null,
+  "readOnlySources": {
+    "backendFiles": 19,
+    "tokenDevFiles": 22
+  },
+  "backend": {
+    "fileCount": 19,
+    "modules": [
+      {
+        "file": "backend/src/server/config/dbconnection.js",
+        "imports": [
+          {
+            "kind": "esm",
+            "specifier": "pg",
+            "bindings": "pkg"
+          },
+          {
+            "kind": "esm",
+            "specifier": "dotenv",
+            "bindings": "dotenv"
+          }
+        ],
+        "exports": [],
+        "routes": []
+      },
+      {
+        "file": "backend/src/server/constants.js",
+        "imports": [],
+        "exports": [
+          "BACKUP_API_URL",
+          "FRONTEND_URL",
+          "PRIMARY_API_URL",
+          "UNIFIED_CONNECTION_PREFIX"
+        ],
+        "routes": []
+      },
+      {
+        "file": "backend/src/server/controllers/authController.js",
+        "imports": [
+          {
+            "kind": "esm",
+            "specifier": "bcrypt",
+            "bindings": "bcrypt"
+          },
+          {
+            "kind": "esm",
+            "specifier": "jsonwebtoken",
+            "bindings": "jwt"
+          },
+          {
+            "kind": "esm",
+            "specifier": "../models/User.js",
+            "bindings": "User"
+          },
+          {
+            "kind": "esm",
+            "specifier": "express-async-handler",
+            "bindings": "asyncHandler"
+          },
+          {
+            "kind": "esm",
+            "specifier": "../services/tronscan.js",
+            "bindings": "* as tronscan"
+          }
+        ],
+        "exports": [
+          "login",
+          "register"
+        ],
+        "routes": []
+      },
+      {
+        "file": "backend/src/server/controllers/tokenController.js",
+        "imports": [
+          {
+            "kind": "esm",
+            "specifier": "tronweb",
+            "bindings": "TronWeb"
+          },
+          {
+            "kind": "esm",
+            "specifier": "../utils/FlashUSDT.js",
+            "bindings": "FlashUSDT"
+          },
+          {
+            "kind": "esm",
+            "specifier": "../models/User.js",
+            "bindings": "User"
+          }
+        ],
+        "exports": [
+          "approve",
+          "burn",
+          "getAllowance",
+          "getBalance",
+          "mint",
+          "transfer",
+          "transferFrom"
+        ],
+        "routes": []
+      },
+      {
+        "file": "backend/src/server/middleware/auth.js",
+        "imports": [
+          {
+            "kind": "esm",
+            "specifier": "jsonwebtoken",
+            "bindings": "jwt"
+          }
+        ],
+        "exports": [],
+        "routes": []
+      },
+      {
+        "file": "backend/src/server/middleware/errorHandler.js",
+        "imports": [
+          {
+            "kind": "esm",
+            "specifier": "fs",
+            "bindings": "fs"
+          },
+          {
+            "kind": "esm",
+            "specifier": "path",
+            "bindings": "path"
+          }
+        ],
+        "exports": [
+          "asyncRoute",
+          "errorHandler",
+          "notFound",
+          "resolveFlashUsdtArtifactPath",
+          "resolveTronWebConstructor",
+          "toFlashUsdtBaseUnits"
+        ],
+        "routes": []
+      },
+      {
+        "file": "backend/src/server/models/User.js",
+        "imports": [
+          {
+            "kind": "esm",
+            "specifier": "../config/dbconnection.js",
+            "bindings": "{ pool }"
+          }
+        ],
+        "exports": [
+          "addUserTransaction",
+          "createUser",
+          "findUserByEmail",
+          "findUserById",
+          "getUserTransactions"
+        ],
+        "routes": []
+      },
+      {
+        "file": "backend/src/server/routes/authRoutes.js",
+        "imports": [
+          {
+            "kind": "esm",
+            "specifier": "express",
+            "bindings": "express"
+          },
+          {
+            "kind": "esm",
+            "specifier": "../controllers/authController.js",
+            "bindings": "* as authController"
+          }
+        ],
+        "exports": [],
+        "routes": [
+          {
+            "method": "POST",
+            "path": "/register",
+            "file": "backend/src/server/routes/authRoutes.js"
+          },
+          {
+            "method": "POST",
+            "path": "/login",
+            "file": "backend/src/server/routes/authRoutes.js"
+          }
+        ]
+      },
+      {
+        "file": "backend/src/server/routes/tokenRoutes.js",
+        "imports": [
+          {
+            "kind": "esm",
+            "specifier": "express",
+            "bindings": "express"
+          },
+          {
+            "kind": "esm",
+            "specifier": "../controllers/tokenController.js",
+            "bindings": "* as tokenController"
+          },
+          {
+            "kind": "esm",
+            "specifier": "../middleware/auth.js",
+            "bindings": "auth"
+          }
+        ],
+        "exports": [],
+        "routes": [
+          {
+            "method": "GET",
+            "path": "/balance",
+            "file": "backend/src/server/routes/tokenRoutes.js"
+          },
+          {
+            "method": "GET",
+            "path": "/allowance",
+            "file": "backend/src/server/routes/tokenRoutes.js"
+          },
+          {
+            "method": "POST",
+            "path": "/transfer",
+            "file": "backend/src/server/routes/tokenRoutes.js"
+          },
+          {
+            "method": "POST",
+            "path": "/mint",
+            "file": "backend/src/server/routes/tokenRoutes.js"
+          },
+          {
+            "method": "POST",
+            "path": "/burn",
+            "file": "backend/src/server/routes/tokenRoutes.js"
+          },
+          {
+            "method": "POST",
+            "path": "/approve",
+            "file": "backend/src/server/routes/tokenRoutes.js"
+          },
+          {
+            "method": "POST",
+            "path": "/tranferFrom",
+            "file": "backend/src/server/routes/tokenRoutes.js"
+          }
+        ]
+      },
+      {
+        "file": "backend/src/server/routes/unifiedConnectionRoutes.js",
+        "imports": [
+          {
+            "kind": "esm",
+            "specifier": "express",
+            "bindings": "express"
+          },
+          {
+            "kind": "esm",
+            "specifier": "fs",
+            "bindings": "fs"
+          },
+          {
+            "kind": "esm",
+            "specifier": "path",
+            "bindings": "path"
+          },
+          {
+            "kind": "esm",
+            "specifier": "../controllers/authController.js",
+            "bindings": "* as authController"
+          },
+          {
+            "kind": "esm",
+            "specifier": "../controllers/tokenController.js",
+            "bindings": "* as tokenController"
+          },
+          {
+            "kind": "esm",
+            "specifier": "../models/User.js",
+            "bindings": "User, { findUserById, addUserTransaction, getUserTransactions, }"
+          },
+          {
+            "kind": "esm",
+            "specifier": "../utils/FlashUSDT.js",
+            "bindings": "{ getFlashUSDTContract, FlashUSDTDeploymentMeta, }"
+          }
+        ],
+        "exports": [],
+        "routes": [
+          {
+            "method": "GET",
+            "path": "/manifest",
+            "file": "backend/src/server/routes/unifiedConnectionRoutes.js"
+          },
+          {
+            "method": "POST",
+            "path": "/auth/register",
+            "file": "backend/src/server/routes/unifiedConnectionRoutes.js"
+          },
+          {
+            "method": "POST",
+            "path": "/auth/login",
+            "file": "backend/src/server/routes/unifiedConnectionRoutes.js"
+          },
+          {
+            "method": "GET",
+            "path": "/token/balance",
+            "file": "backend/src/server/routes/unifiedConnectionRoutes.js"
+          },
+          {
+            "method": "GET",
+            "path": "/token/allowance",
+            "file": "backend/src/server/routes/unifiedConnectionRoutes.js"
+          },
+          {
+            "method": "POST",
+            "path": "/token/transfer",
+            "file": "backend/src/server/routes/unifiedConnectionRoutes.js"
+          },
+          {
+            "method": "POST",
+            "path": "/token/mint",
+            "file": "backend/src/server/routes/unifiedConnectionRoutes.js"
+          },
+          {
+            "method": "POST",
+            "path": "/token/burn",
+            "file": "backend/src/server/routes/unifiedConnectionRoutes.js"
+          },
+          {
+            "method": "POST",
+            "path": "/token/approve",
+            "file": "backend/src/server/routes/unifiedConnectionRoutes.js"
+          },
+          {
+            "method": "POST",
+            "path": "/token/transfer-from",
+            "file": "backend/src/server/routes/unifiedConnectionRoutes.js"
+          },
+          {
+            "method": "GET",
+            "path": "/user/:userId/overview",
+            "file": "backend/src/server/routes/unifiedConnectionRoutes.js"
+          },
+          {
+            "method": "POST",
+            "path": "/user/:userId/transactions",
+            "file": "backend/src/server/routes/unifiedConnectionRoutes.js"
+          }
+        ]
+      },
+      {
+        "file": "backend/src/server/server.js",
+        "imports": [
+          {
+            "kind": "esm",
+            "specifier": "express",
+            "bindings": "\"dotenv/config\"; import express, { json }"
+          },
+          {
+            "kind": "esm",
+            "specifier": "./config/dbconnection.js",
+            "bindings": "connectDb"
+          },
+          {
+            "kind": "esm",
+            "specifier": "cors",
+            "bindings": "cors"
+          },
+          {
+            "kind": "esm",
+            "specifier": "./routes/authRoutes.js",
+            "bindings": "authRoutes"
+          },
+          {
+            "kind": "esm",
+            "specifier": "./routes/tokenRoutes.js",
+            "bindings": "tokenRoutes"
+          },
+          {
+            "kind": "esm",
+            "specifier": "./routes/unifiedConnectionRoutes.js",
+            "bindings": "unifiedConnectionRoutes"
+          },
+          {
+            "kind": "esm",
+            "specifier": "./constants.js",
+            "bindings": "{ FRONTEND_URL, UNIFIED_CONNECTION_PREFIX }"
+          }
+        ],
+        "exports": [],
+        "routes": [
+          {
+            "method": "GET",
+            "path": "/api/health",
+            "file": "backend/src/server/server.js"
+          },
+          {
+            "method": "USE",
+            "path": "/api/auth",
+            "file": "backend/src/server/server.js"
+          },
+          {
+            "method": "USE",
+            "path": "/api/token",
+            "file": "backend/src/server/server.js"
+          },
+          {
+            "method": "GET",
+            "path": "/",
+            "file": "backend/src/server/server.js"
+          }
+        ]
+      },
+      {
+        "file": "backend/src/server/services/tronscan.js",
+        "imports": [],
+        "exports": [
+          "getTronScanTransactionStatus"
+        ],
+        "routes": []
+      },
+      {
+        "file": "backend/src/server/utils/FlashUSDT.js",
+        "imports": [
+          {
+            "kind": "esm",
+            "specifier": "fs",
+            "bindings": "fs"
+          }
+        ],
+        "exports": [],
+        "routes": []
+      },
+      {
+        "file": "backend/src/server/utils/utils.js",
+        "imports": [
+          {
+            "kind": "esm",
+            "specifier": "bcrypt",
+            "bindings": "bcrypt"
+          },
+          {
+            "kind": "esm",
+            "specifier": "jsonwebtoken",
+            "bindings": "jwt"
+          },
+          {
+            "kind": "esm",
+            "specifier": "../models/User.js",
+            "bindings": "User"
+          },
+          {
+            "kind": "esm",
+            "specifier": "express-async-handler",
+            "bindings": "asyncHandler"
+          },
+          {
+            "kind": "esm",
+            "specifier": "../services/tronscan.js",
+            "bindings": "* as tronscan"
+          }
+        ],
+        "exports": [
+          "login",
+          "register"
+        ],
+        "routes": []
+      }
+    ],
+    "routes": [
+      {
+        "method": "POST",
+        "path": "/register",
+        "files": [
+          "backend/src/server/routes/authRoutes.js"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "POST",
+        "path": "/login",
+        "files": [
+          "backend/src/server/routes/authRoutes.js"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "GET",
+        "path": "/balance",
+        "files": [
+          "backend/src/server/routes/tokenRoutes.js"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "GET",
+        "path": "/allowance",
+        "files": [
+          "backend/src/server/routes/tokenRoutes.js"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "POST",
+        "path": "/transfer",
+        "files": [
+          "backend/src/server/routes/tokenRoutes.js"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "POST",
+        "path": "/mint",
+        "files": [
+          "backend/src/server/routes/tokenRoutes.js"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "POST",
+        "path": "/burn",
+        "files": [
+          "backend/src/server/routes/tokenRoutes.js"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "POST",
+        "path": "/approve",
+        "files": [
+          "backend/src/server/routes/tokenRoutes.js"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "POST",
+        "path": "/tranferFrom",
+        "files": [
+          "backend/src/server/routes/tokenRoutes.js"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "GET",
+        "path": "/manifest",
+        "files": [
+          "backend/src/server/routes/unifiedConnectionRoutes.js"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "POST",
+        "path": "/auth/register",
+        "files": [
+          "backend/src/server/routes/unifiedConnectionRoutes.js"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "POST",
+        "path": "/auth/login",
+        "files": [
+          "backend/src/server/routes/unifiedConnectionRoutes.js"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "GET",
+        "path": "/token/balance",
+        "files": [
+          "backend/src/server/routes/unifiedConnectionRoutes.js"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "GET",
+        "path": "/token/allowance",
+        "files": [
+          "backend/src/server/routes/unifiedConnectionRoutes.js"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "POST",
+        "path": "/token/transfer",
+        "files": [
+          "backend/src/server/routes/unifiedConnectionRoutes.js"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "POST",
+        "path": "/token/mint",
+        "files": [
+          "backend/src/server/routes/unifiedConnectionRoutes.js"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "POST",
+        "path": "/token/burn",
+        "files": [
+          "backend/src/server/routes/unifiedConnectionRoutes.js"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "POST",
+        "path": "/token/approve",
+        "files": [
+          "backend/src/server/routes/unifiedConnectionRoutes.js"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "POST",
+        "path": "/token/transfer-from",
+        "files": [
+          "backend/src/server/routes/unifiedConnectionRoutes.js"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "GET",
+        "path": "/user/:userId/overview",
+        "files": [
+          "backend/src/server/routes/unifiedConnectionRoutes.js"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "POST",
+        "path": "/user/:userId/transactions",
+        "files": [
+          "backend/src/server/routes/unifiedConnectionRoutes.js"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "GET",
+        "path": "/api/health",
+        "files": [
+          "backend/src/server/server.js"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "USE",
+        "path": "/api/auth",
+        "files": [
+          "backend/src/server/server.js"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "USE",
+        "path": "/api/token",
+        "files": [
+          "backend/src/server/server.js"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "GET",
+        "path": "/",
+        "files": [
+          "backend/src/server/server.js"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "GET",
+        "path": "/api/token/balance",
+        "files": [
+          "spec"
+        ],
+        "requiresAuth": false
+      },
+      {
+        "method": "GET",
+        "path": "/api/token/allowance",
+        "files": [
+          "spec"
+        ],
+        "requiresAuth": false
+      },
+      {
+        "method": "POST",
+        "path": "/api/token/approve",
+        "files": [
+          "spec"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "POST",
+        "path": "/api/token/transfer",
+        "files": [
+          "spec"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "POST",
+        "path": "/api/token/transferFrom",
+        "files": [
+          "spec"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "POST",
+        "path": "/api/token/mint",
+        "files": [
+          "spec"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "POST",
+        "path": "/api/token/burn",
+        "files": [
+          "spec"
+        ],
+        "requiresAuth": true
+      },
+      {
+        "method": "POST",
+        "path": "/api/auth/login",
+        "files": [
+          "spec"
+        ],
+        "requiresAuth": false
+      },
+      {
+        "method": "POST",
+        "path": "/api/auth/register",
+        "files": [
+          "spec"
+        ],
+        "requiresAuth": false
+      }
+    ],
+    "handlers": [
+      "BACKUP_API_URL",
+      "FRONTEND_URL",
+      "PRIMARY_API_URL",
+      "UNIFIED_CONNECTION_PREFIX",
+      "addUserTransaction",
+      "approve",
+      "asyncRoute",
+      "burn",
+      "createUser",
+      "errorHandler",
+      "findUserByEmail",
+      "findUserById",
+      "getAllowance",
+      "getBalance",
+      "getTronScanTransactionStatus",
+      "getUserTransactions",
+      "login",
+      "mint",
+      "notFound",
+      "register",
+      "resolveFlashUsdtArtifactPath",
+      "resolveTronWebConstructor",
+      "toFlashUsdtBaseUnits",
+      "transfer",
+      "transferFrom"
+    ],
+    "integrations": [
+      "jwt",
+      "postgres",
+      "tronweb"
+    ]
+  },
+  "tokenDev": {
+    "fileCount": 22,
+    "contracts": [],
+    "solidityFiles": [
+      {
+        "file": "token_dev/contracts/FlashUSDT.sol",
+        "declarations": [
+          "SafeMath",
+          "ITRC20",
+          "TRC20",
+          "TRC20Detailed",
+          "FlashUSDT"
+        ]
+      },
+      {
+        "file": "token_dev/contracts/Migrations.sol",
+        "declarations": [
+          "Migrations"
+        ]
+      },
+      {
+        "file": "token_dev/tron-contracts/math/SafeMath.sol",
+        "declarations": [
+          "SafeMath"
+        ]
+      },
+      {
+        "file": "token_dev/tron-contracts/token/TRC20/ITRC20.sol",
+        "declarations": [
+          "ITRC20"
+        ]
+      },
+      {
+        "file": "token_dev/tron-contracts/token/TRC20/TRC20.sol",
+        "declarations": [
+          "TRC20"
+        ]
+      },
+      {
+        "file": "token_dev/tron-contracts/token/TRC20/TRC20Detailed.sol",
+        "declarations": [
+          "TRC20Detailed"
+        ]
+      }
+    ],
+    "abiFunctions": []
+  },
+  "capabilities": {
+    "/register": {
+      "reachable": true,
+      "status": 204
+    },
+    "/login": {
+      "reachable": true,
+      "status": 204
+    },
+    "/balance": {
+      "reachable": true,
+      "status": 204
+    },
+    "/allowance": {
+      "reachable": true,
+      "status": 204
+    },
+    "/transfer": {
+      "reachable": true,
+      "status": 204
+    },
+    "/mint": {
+      "reachable": true,
+      "status": 204
+    },
+    "/burn": {
+      "reachable": true,
+      "status": 204
+    },
+    "/approve": {
+      "reachable": true,
+      "status": 204
+    },
+    "/tranferFrom": {
+      "reachable": true,
+      "status": 204
+    },
+    "/manifest": {
+      "reachable": true,
+      "status": 204
+    },
+    "/auth/register": {
+      "reachable": true,
+      "status": 204
+    },
+    "/auth/login": {
+      "reachable": true,
+      "status": 204
+    },
+    "/token/balance": {
+      "reachable": true,
+      "status": 204
+    },
+    "/token/allowance": {
+      "reachable": true,
+      "status": 204
+    },
+    "/token/transfer": {
+      "reachable": true,
+      "status": 204
+    },
+    "/token/mint": {
+      "reachable": true,
+      "status": 204
+    },
+    "/token/burn": {
+      "reachable": true,
+      "status": 204
+    },
+    "/token/approve": {
+      "reachable": true,
+      "status": 204
+    },
+    "/token/transfer-from": {
+      "reachable": true,
+      "status": 204
+    },
+    "/user/:userId/overview": {
+      "reachable": true,
+      "status": 204
+    },
+    "/user/:userId/transactions": {
+      "reachable": true,
+      "status": 204
+    },
+    "/api/health": {
+      "reachable": true,
+      "status": 204
+    },
+    "/api/auth": {
+      "reachable": true,
+      "status": 204
+    },
+    "/api/token": {
+      "reachable": true,
+      "status": 204
+    },
+    "/": {
+      "reachable": true,
+      "status": 204
+    },
+    "/api/token/balance": {
+      "reachable": true,
+      "status": 204
+    },
+    "/api/token/allowance": {
+      "reachable": true,
+      "status": 204
+    },
+    "/api/token/approve": {
+      "reachable": true,
+      "status": 204
+    },
+    "/api/token/transfer": {
+      "reachable": true,
+      "status": 204
+    },
+    "/api/token/transferFrom": {
+      "reachable": true,
+      "status": 204
+    },
+    "/api/token/mint": {
+      "reachable": true,
+      "status": 204
+    },
+    "/api/token/burn": {
+      "reachable": true,
+      "status": 204
+    },
+    "/api/auth/login": {
+      "reachable": true,
+      "status": 204
+    },
+    "/api/auth/register": {
+      "reachable": true,
+      "status": 204
+    }
+  }
+}

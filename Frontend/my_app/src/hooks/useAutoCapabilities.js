@@ -1,7 +1,14 @@
-import manifest from "../archive/analysisManifest.json";
-export function useAutoCapabilities(){
-  const hasToken=typeof localStorage!=="undefined"&&Boolean(localStorage.getItem("token"));
-  const canCall=(ep,auth=false)=>{const c=manifest.capabilities?.[ep];return{allowed:(c?c.reachable&&c.status!==404:true)&&(!auth||hasToken),hasToken,status:c?.status??0,allow:c?.allow||""};
+import catalog from "../archive/archiveCatalog.json";
+export function useAutoCapabilities() {
+  const manifest = {
+    contractName: catalog.contractName || "FlashUSDT",
+    routes: (catalog.backend?.routes || []).map((r) => r.path),
+    handlers: catalog.backend?.handlers || [],
+    integrations: catalog.backend?.integrations || [],
   };
-  return{manifest,canCall};
+  const canCall = (route) => {
+    const cap = catalog.capabilities?.[route] || { reachable: false, status: 0 };
+    return { ...cap, allowed: Boolean(cap.reachable || cap.status > 0) };
+  };
+  return { manifest, canCall };
 }

@@ -1,113 +1,214 @@
 {
-  "generatedAt": "2026-12-18T19:47:21.413Z",
+  "generatedAt": "2026-12-19T00:44:23.979Z",
   "backendUrl": "https://flash-usdt-i41s.onrender.com",
   "defaultWallet": "THPvaUhoh2Qn2y9THCZML3H815hhFhn5YC",
   "contractName": "FlashUSDT",
   "contractAddress": null,
-  "decimals": 6,
-  "counts": {
-    "backend": 15,
-    "tokenDev": 34
-  },
   "routes": [
-    "/api/auth",
-    "/api/auth/login",
-    "/api/auth/register",
-    "/api/connection",
+    "/register",
+    "/login",
+    "/balance",
+    "/allowance",
+    "/transfer",
+    "/mint",
+    "/burn",
+    "/approve",
+    "/tranferFrom",
+    "/manifest",
+    "/auth/register",
+    "/auth/login",
+    "/token/balance",
+    "/token/allowance",
+    "/token/transfer",
+    "/token/mint",
+    "/token/burn",
+    "/token/approve",
+    "/token/transfer-from",
+    "/user/:userId/overview",
+    "/user/:userId/transactions",
     "/api/health",
+    "/api/auth",
     "/api/token",
+    "/",
+    "/api/token/balance",
     "/api/token/allowance",
     "/api/token/approve",
-    "/api/token/balance",
-    "/api/token/burn",
-    "/api/token/mint",
     "/api/token/transfer",
-    "/api/token/transfer-from",
-    "/api/token/transferFrom"
+    "/api/token/transferFrom",
+    "/api/token/mint",
+    "/api/token/burn",
+    "/api/auth/login",
+    "/api/auth/register"
   ],
-  "abiFunctions": [
-    "allowance",
+  "handlers": [
+    "BACKUP_API_URL",
+    "FRONTEND_URL",
+    "PRIMARY_API_URL",
+    "UNIFIED_CONNECTION_PREFIX",
+    "addUserTransaction",
     "approve",
-    "balanceOf",
+    "asyncRoute",
     "burn",
-    "decimals",
+    "createUser",
+    "errorHandler",
+    "findUserByEmail",
+    "findUserById",
+    "getAllowance",
+    "getBalance",
+    "getTronScanTransactionStatus",
+    "getUserTransactions",
+    "login",
     "mint",
-    "name",
-    "symbol",
-    "totalSupply",
+    "notFound",
+    "register",
+    "resolveFlashUsdtArtifactPath",
+    "resolveTronWebConstructor",
+    "toFlashUsdtBaseUnits",
     "transfer",
     "transferFrom"
   ],
+  "integrations": [
+    "jwt",
+    "postgres",
+    "tronweb"
+  ],
+  "abiFunctions": [],
   "capabilities": {
-    "/api/auth": {
+    "/register": {
       "reachable": true,
-      "status": 204,
-      "allow": "GET,POST,PUT,DELETE"
+      "status": 204
     },
-    "/api/auth/login": {
+    "/login": {
       "reachable": true,
-      "status": 204,
-      "allow": "GET,POST,PUT,DELETE"
+      "status": 204
     },
-    "/api/auth/register": {
+    "/balance": {
       "reachable": true,
-      "status": 204,
-      "allow": "GET,POST,PUT,DELETE"
+      "status": 204
     },
-    "/api/connection": {
+    "/allowance": {
       "reachable": true,
-      "status": 204,
-      "allow": "GET,POST,PUT,DELETE"
+      "status": 204
+    },
+    "/transfer": {
+      "reachable": true,
+      "status": 204
+    },
+    "/mint": {
+      "reachable": true,
+      "status": 204
+    },
+    "/burn": {
+      "reachable": true,
+      "status": 204
+    },
+    "/approve": {
+      "reachable": true,
+      "status": 204
+    },
+    "/tranferFrom": {
+      "reachable": true,
+      "status": 204
+    },
+    "/manifest": {
+      "reachable": true,
+      "status": 204
+    },
+    "/auth/register": {
+      "reachable": true,
+      "status": 204
+    },
+    "/auth/login": {
+      "reachable": true,
+      "status": 204
+    },
+    "/token/balance": {
+      "reachable": true,
+      "status": 204
+    },
+    "/token/allowance": {
+      "reachable": true,
+      "status": 204
+    },
+    "/token/transfer": {
+      "reachable": true,
+      "status": 204
+    },
+    "/token/mint": {
+      "reachable": true,
+      "status": 204
+    },
+    "/token/burn": {
+      "reachable": true,
+      "status": 204
+    },
+    "/token/approve": {
+      "reachable": true,
+      "status": 204
+    },
+    "/token/transfer-from": {
+      "reachable": true,
+      "status": 204
+    },
+    "/user/:userId/overview": {
+      "reachable": true,
+      "status": 204
+    },
+    "/user/:userId/transactions": {
+      "reachable": true,
+      "status": 204
     },
     "/api/health": {
       "reachable": true,
-      "status": 204,
-      "allow": "GET,POST,PUT,DELETE"
+      "status": 204
+    },
+    "/api/auth": {
+      "reachable": true,
+      "status": 204
     },
     "/api/token": {
       "reachable": true,
-      "status": 204,
-      "allow": "GET,POST,PUT,DELETE"
+      "status": 204
     },
-    "/api/token/allowance": {
+    "/": {
       "reachable": true,
-      "status": 204,
-      "allow": "GET,POST,PUT,DELETE"
-    },
-    "/api/token/approve": {
-      "reachable": true,
-      "status": 204,
-      "allow": "GET,POST,PUT,DELETE"
+      "status": 204
     },
     "/api/token/balance": {
       "reachable": true,
-      "status": 204,
-      "allow": "GET,POST,PUT,DELETE"
+      "status": 204
     },
-    "/api/token/burn": {
+    "/api/token/allowance": {
       "reachable": true,
-      "status": 204,
-      "allow": "GET,POST,PUT,DELETE"
+      "status": 204
     },
-    "/api/token/mint": {
+    "/api/token/approve": {
       "reachable": true,
-      "status": 204,
-      "allow": "GET,POST,PUT,DELETE"
+      "status": 204
     },
     "/api/token/transfer": {
       "reachable": true,
-      "status": 204,
-      "allow": "GET,POST,PUT,DELETE"
-    },
-    "/api/token/transfer-from": {
-      "reachable": true,
-      "status": 204,
-      "allow": "GET,POST,PUT,DELETE"
+      "status": 204
     },
     "/api/token/transferFrom": {
       "reachable": true,
-      "status": 204,
-      "allow": "GET,POST,PUT,DELETE"
+      "status": 204
+    },
+    "/api/token/mint": {
+      "reachable": true,
+      "status": 204
+    },
+    "/api/token/burn": {
+      "reachable": true,
+      "status": 204
+    },
+    "/api/auth/login": {
+      "reachable": true,
+      "status": 204
+    },
+    "/api/auth/register": {
+      "reachable": true,
+      "status": 204
     }
   }
 }

@@ -1,12 +1,10 @@
-import snapshot from "../archive/originalSnapshot.json";
+import catalog from "../archive/archiveCatalog.json";
+import { getToken } from "../services/apiClient";
 export function useBackendPolicy() {
-  const hasToken = typeof localStorage !== "undefined" && Boolean(localStorage.getItem("token"));
-  const capabilities = snapshot.capabilities || {};
   const getPolicy = (endpoint, requiresAuth = false) => {
-    const entry = capabilities[endpoint];
-    const reachable = entry ? entry.reachable !== false && entry.status !== 404 : true;
-    const authOk = requiresAuth ? hasToken : true;
-    return { allowed: reachable && authOk, reachable, hasToken, status: entry?.status ?? 0, allow: entry?.allow || "", error: entry?.error || "" };
+    const cap = catalog.capabilities?.[endpoint] || { reachable: false, status: 0 };
+    const hasToken = Boolean(getToken());
+    return { ...cap, hasToken, allowed: !requiresAuth || hasToken };
   };
-  return { snapshot, capabilities, getPolicy };
+  return { getPolicy };
 }
