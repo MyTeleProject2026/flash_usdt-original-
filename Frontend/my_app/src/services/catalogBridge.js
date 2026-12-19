@@ -6,8 +6,10 @@ export function getCatalogSummary() {
     generatedAt: catalog.generatedAt || "",
     backendUrl: BASE_URL,
     defaultWallet: catalog.defaultWallet || "",
+    decimals: catalog.decimals || 6,
     contractName: catalog.contractName || "FlashUSDT",
     contractAddress: catalog.contractAddress || null,
+    archivedContractOnly: Boolean(catalog.archivedContractOnly),
     readOnlySources: catalog.readOnlySources || {},
     integrations: catalog.backend?.integrations || [],
     routes: catalog.backend?.routes || [],
@@ -23,14 +25,11 @@ export function resolveContractAddress(contract, opts = {}) {
   const override = String(opts.customAddress || "").trim();
   if (override) return override;
   const nets = contract?.networks || {};
-  const preferredKeys = opts.networkKey
+  const keys = opts.networkKey
     ? [opts.networkKey, "tron", "728126428", "mainnet", "1"]
     : ["tron", "728126428", "mainnet", "1"];
-  for (const k of preferredKeys) {
-    if (nets[k]) return nets[k];
-  }
-  const firstNet = Object.values(nets).find(Boolean);
-  return firstNet || catalog?.contractAddress || "";
+  for (const k of keys) if (nets[k]) return nets[k];
+  return Object.values(nets).find(Boolean) || catalog?.contractAddress || "archived-no-address";
 }
 
 export function inferRouteFields(route) {
@@ -47,25 +46,22 @@ export function inferRouteFields(route) {
   } else if (p.includes("approve")) {
     f.push({ name: "spender", placeholder: "spender" });
     f.push({ name: "amount", placeholder: "amount" });
-  } else if (p.includes("transferfrom")) {
+  } else if (p.includes("transfer-from") || p.includes("transferfrom")) {
     f.push({ name: "from", placeholder: "from" });
     f.push({ name: "to", placeholder: "to" });
     f.push({ name: "amount", placeholder: "amount" });
   } else if (p.includes("transfer") || p.includes("mint")) {
     f.push({ name: "to", placeholder: "to" });
     f.push({ name: "amount", placeholder: "amount" });
-  } else if (p.includes("burn")) {
-    f.push({ name: "amount", placeholder: "amount" });
-  } else if (p.includes("login") || p.includes("auth")) {
+  } else if (p.includes("burn")) f.push({ name: "amount", placeholder: "amount" });
+  else if (p.includes("login") || p.includes("register")) {
     f.push({ name: "email", placeholder: "email" });
     f.push({ name: "password", placeholder: "password" });
-  } else if (m !== "GET") {
-    f.push({ name: "payloadJson", placeholder: '{"key":"value"}' });
-  }
+  } else if (m !== "GET") f.push({ name: "payloadJson", placeholder: '{"key":"value"}' });
   return f;
 }
 
-export async function executeCatalogRoute(route, values = {}, authTokenOverride = "") {
+export async function executeCatalogRoute(route, values = {}, authTokenOverride = "", meta = {}) {
   if (authTokenOverride) setToken(authTokenOverride);
   const method = (route?.method || "GET").toUpperCase();
   const resolvedPath = (route?.path || "/").replace(/:([A-Za-z0-9_]+)/g, (_, k) =>
@@ -87,6 +83,9 @@ export async function executeCatalogRoute(route, values = {}, authTokenOverride 
   });
   return {
     kind: "route",
+    tab: meta.tab || "",
+    action: meta.action || `${method} ${resolvedPath}`,
+    timestamp: new Date().toISOString(),
     request: { method, path: resolvedPath, hasToken: Boolean(authTokenOverride || getToken()) },
     durationMs: Date.now() - t0,
     ...res,
@@ -107,10 +106,12 @@ export function buildAbiCallDescriptor(contract, fn, argValues = {}, opts = {}) 
     }
     return inp.type === "bool" ? raw === "true" : raw;
   });
+  const resolvedAddr = resolveContractAddress(contract, opts);
   return {
-    contractName: contract?.contractName || "Contract",
-    contractAddress: resolveContractAddress(contract, opts),
-    networkKey: opts.networkKey || "auto",
+    contractName: contract?.contractName || "FlashUSDT",
+    contractAddress: resolvedAddr,
+    archivedOnly: resolvedAddr === "archived-no-address",
+    networkKey: opts.networkKey || "archived",
     functionName: fn?.name || "",
     signature: fn?.signature || "",
     stateMutability: fn?.stateMutability || "nonpayable",
