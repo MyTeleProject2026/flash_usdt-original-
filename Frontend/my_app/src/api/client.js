@@ -1,11 +1,14 @@
 import { callApi } from "../services/apiClient";
+
 async function req(route, opts = {}) {
   const r = await callApi(route, opts);
   if (!r.ok) throw new Error(r.data?.message || "Request failed (" + r.status + ")");
   return r.data;
 }
+
 export const api = {
   health: () => req("/api/health"),
+  connection: () => req("/api/connection"),
   register: (body) => req("/api/auth/register", { method: "POST", body }),
   login: (body) => req("/api/auth/login", { method: "POST", body }),
   getBalance: (address) => req("/api/token/balance", { query: { address } }),
