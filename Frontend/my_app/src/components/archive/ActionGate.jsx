@@ -1,4 +1,5 @@
 import { useBackendPolicy } from "../../hooks/useBackendPolicy";
+
 export default function ActionGate({ endpoint, requiresAuth = false, label = "Action", children }) {
   const { getPolicy } = useBackendPolicy();
   const policy = getPolicy(endpoint, requiresAuth);
