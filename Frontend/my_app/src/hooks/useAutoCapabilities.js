@@ -1,4 +1,5 @@
 import catalog from "../archive/archiveCatalog.json";
+
 export function useAutoCapabilities() {
   const manifest = {
     contractName: catalog.contractName || "FlashUSDT",
