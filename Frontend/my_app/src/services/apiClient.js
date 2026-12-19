@@ -1,5 +1,7 @@
 import catalog from "../archive/archiveCatalog.json";
+
 const FALLBACK = "https://flash-usdt-i41s.onrender.com";
+
 function cleanUrl(raw) {
   let s = String(raw || "").trim();
   const md = s.match(/\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/i);
@@ -7,13 +9,23 @@ function cleanUrl(raw) {
   s = s.replace(/^[<("']+|[>)"']+$/g, "").replace(/\/+$/, "");
   return /^https?:\/\//i.test(s) ? s : FALLBACK;
 }
+
+function cleanRoute(raw) {
+  let p = String(raw || "/").trim();
+  if (!p.startsWith("/")) p = "/" + p;
+  p = p.replace(/\/{2,}/g, "/");
+  if (p.startsWith("/api/api/")) p = p.replace(/^\/api\/api\//, "/api/");
+  return p;
+}
+
 export const BASE_URL = cleanUrl(import.meta.env?.VITE_API_URL || catalog.backendUrl || FALLBACK);
 export const getToken = () => (typeof localStorage !== "undefined" ? localStorage.getItem("token") || "" : "");
 export function setToken(t) {
   if (typeof localStorage !== "undefined") localStorage.setItem("token", String(t || "").trim());
 }
+
 export async function callApi(route, { method = "GET", query = null, body = null } = {}) {
-  const p = String(route || "/").startsWith("/") ? route : "/" + route;
+  const p = cleanRoute(route);
   const qs = query ? "?" + new URLSearchParams(query).toString() : "";
   const token = getToken();
   const headers = {
