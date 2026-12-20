@@ -669,15 +669,6 @@ export const transferFrom = async (req, res) => {
     });
   }
 };
-  } catch (error) {
-    console.error("transferFrom error:", error);
-    return res.status(500).json({
-      error: "transferFrom failed",
-      reason: error?.message || "Unknown error",
-    });
-  }
-};
-// <-- PASTE writeAction RIGHT HERE
 
 export const writeAction = async (req, res) => {
   const action = String(req.body?.action || "").trim().toLowerCase();
