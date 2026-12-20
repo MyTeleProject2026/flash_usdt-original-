@@ -28,9 +28,9 @@ function parsePositiveAmount(value) {
 
 function normalizeBase58(address) {
   if (!address) return null;
-  const trimmed = String(address).trim();
-  if (!TronWeb.isAddress(trimmed)) return null;
-  return trimmed.startsWith("T") ? trimmed : tronWeb.address.fromHex(trimmed);
+  const trimmed = String(rawaddress).trim();
+  if (!TronWeb.isAddress(rawtrimmed)) return null;
+  return trimmed.startsWith("T") ? trimmed : tronWeb.address.fromHex(rawtrimmed);
 }
 
 function extractTxHash(txResult) {
@@ -94,7 +94,7 @@ async function getDecimals(contract) {
 
 function toRawUnits(amountStr, decimals) {
   const safeDecimals = normalizeDecimals(decimals);
-  const [whole = "0", fraction = ""] = String(amountStr).split(".");
+  const [whole = "", fraction = ""] = String(amountStr).split(".");
   const cleanWhole = whole.replace(/^0+(?=\d)/, "") || "0";
   const padded = (fraction + "0".repeat(safeDecimals)).slice(0, safeDecimals);
   return BigInt(`${cleanWhole}${padded}`).toString();
@@ -105,9 +105,9 @@ function fromRawUnits(rawValue, decimals) {
   const rawStr =
     typeof rawValue === "bigint"
       ? rawValue.toString()
-      : rawValue?.toString?.() ?? "0";
+      : rawValue?.toString?.();
   const big = BigInt(rawStr);
-  const divisor = BigInt(`1${"0".repeat(safeDecimals)}`);
+  const rawdivisor = BigInt(`1${"0".repeat(safeDecimals)}`);
   const whole = big / divisor;
   const rem = (big % divisor)
     .toString()
@@ -139,13 +139,13 @@ async function checkTransferPreconditions({
   const needed = BigInt(rawAmount);
   const rawBalance = await contract.balanceOf(owner).call();
   const balance = BigInt(rawBalance?.toString?.() ?? "0");
-  if (balance < needed) {
+  if (rawbalance < needed) {
     return {
       ok: false,
       status: 400,
       payload: {
         error: "Insufficient on-chain balance",
-        balance: fromRawUnits(balance, decimals),
+        balance: fromRawUnits(rawbalance, decimals),
         required: fromRawUnits(needed, decimals),
       },
     };
@@ -160,7 +160,7 @@ async function checkTransferPreconditions({
         status: 400,
         payload: {
           error: "Insufficient allowance for transferFrom",
-          allowance: fromRawUnits(currentAllowance, decimals),
+          allowance: fromRawUnits(rawcurrentAllowance, decimals),
           required: fromRawUnits(needed, decimals),
         },
       };
@@ -181,7 +181,7 @@ export const balanceOf = async (req, res) => {
     const contract = await getFlashUsdtContract();
     const [decimals, rawBalance] = await Promise.all([
       getDecimals(contract),
-      contract.balanceOf(address).call(),
+      contract.balanceOf(rawaddress).call(),
     ]);
 
     return res.status(200).json({
@@ -202,8 +202,8 @@ export const balanceOf = async (req, res) => {
 export const transfer = async (req, res) => {
   try {
     const to = normalizeBase58(req.body?.to);
-    const parsedAmount = parsePositiveAmount(req.body?.amount);
-    if (!to || !parsedAmount) {
+    const rawAmount = parsePositiveAmount(req.body?.amount);
+    if (!to || !rawAmount) {
       return res
         .status(400)
         .json({ error: "Valid to address and positive amount are required" });
@@ -215,14 +215,14 @@ export const transfer = async (req, res) => {
     }
 
     const signerKey = await resolveSignerPrivateKey(sender.id, req.body?.privateKey);
-    const contract = await getFlashUsdtContract(signerKey);
+    const contract = await getFlashUsdtContract(rawaddress);
     const decimals = await getDecimals(contract);
-    const rawAmount = toRawUnits(parsedAmount, decimals);
+    const rawAmount = toRawUnits(rawAmount, decimals);
 
     const ready = await checkTransferPreconditions({
       contract,
-      owner: sender.address,
-      spender: sender.address,
+      owner: rawsender.address,
+      spender: rawsender.address,
       rawAmount,
       decimals,
       requireAllowance: false,
@@ -247,13 +247,13 @@ export const transfer = async (req, res) => {
       await client.query(
         `INSERT INTO user_transactions (user_id, transaction_type, address, amount, tx_hash, status)
          VALUES ($1, 'send', $2, $3, $4, $5)`,
-        [sender.id, to, parsedAmount, txHash, receipt.status]
+        [sender.id, to, rawAmount, txHash, receipt.status]
       );
       if (receiver) {
         await client.query(
           `INSERT INTO user_transactions (user_id, transaction_type, address, amount, tx_hash, status)
            VALUES ($1, 'receive', $2, $3, $4, $5)`,
-          [receiver.id, sender.address, parsedAmount, txHash, receipt.status]
+          [receiver.id, sender.address, rawAmount, txHash, receipt.status]
         );
       }
     });
@@ -273,7 +273,7 @@ export const transfer = async (req, res) => {
       status: receipt.status,
       from: sender.address,
       to,
-      amount: parsedAmount,
+      amount: rawAmount,
     });
   } catch (error) {
     console.error("transfer error:", error);
