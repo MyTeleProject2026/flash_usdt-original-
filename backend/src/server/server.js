@@ -18,7 +18,9 @@ const allowedOrigins = String(FRONTEND_URL || "")
 app.disable("x-powered-by");
 app.use(json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true, limit: "1mb" }));
-
+app.set("json replacer", (_key, value) =>
+  typeof value === "bigint" ? value.toString() : value
+);
 app.use(
   cors({
     origin(origin, callback) {
