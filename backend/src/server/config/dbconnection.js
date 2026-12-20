@@ -11,15 +11,18 @@ if (!connectionString) {
 }
 
 const parsedPoolMax = Number.parseInt(process.env.PG_POOL_MAX || "10", 10);
-const poolMax = Number.isFinite(parsedPoolMax) && parsedPoolMax > 0 ? parsedPoolMax : 10;
+const poolMax =
+  Number.isFinite(parsedPoolMax) && parsedPoolMax > 0 ? parsedPoolMax : 10;
 
-const parsedTimeout = Number.parseInt(process.env.PG_CONNECT_TIMEOUT_MS || "15000", 10);
+const parsedTimeout = Number.parseInt(
+  process.env.PG_CONNECT_TIMEOUT_MS || "15000",
+  10
+);
 const connectionTimeoutMillis =
   Number.isFinite(parsedTimeout) && parsedTimeout > 0 ? parsedTimeout : 15000;
 
 const useSsl =
-  process.env.PG_SSL !== "false" &&
-  !/[?&]sslmode=disable\b/i.test(connectionString);
+  process.env.PG_SSL !== "false" && !/[?&]sslmode=disable\b/i.test(connectionString);
 
 const pool = new Pool({
   connectionString,
