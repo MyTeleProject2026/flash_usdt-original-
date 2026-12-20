@@ -1,132 +1,441 @@
-import TronWeb from 'tronweb';
-import FlashUSDT from '../utils/FlashUSDT.js';
-import User from '../models/User.js';
+import { TronWeb } from "tronweb";
+import {
+  findUserByAddress,
+  findUserById,
+  recordTransaction,
+  withTransaction,
+} from "../models/User.js";
+import { decryptPrivateKey } from "../utils/cryptoKeys.js";
+import { getFlashUsdtContract, tronWeb } from "../utils/FlashUSDT.js";
 
-const tronWeb = new TronWeb({
-  fullHost: 'https://api.trongrid.io',
-  privateKey: process.env.TRON_PRIVATE_KEY
-});
+const DEFAULT_FEE_LIMIT = Number(process.env.TRON_FEE_LIMIT || 100_000_000);
+const POLL_ATTEMPTS = Number(process.env.TRON_RECEIPT_POLL_ATTEMPTS || 15);
+const POLL_INTERVAL_MS = Number(process.env.TRON_RECEIPT_POLL_INTERVAL_MS || 2000);
 
-export const getBalance = async (req, res) => {
-  try {
-    const { address } = req.body;
-    // const balance = await FlashUSDT.methods.balanceOf(address).call();
-    if(!address) return res.status(400).json({message:"address is undefined"});
-    const balance = 2500; // remove
-    res.status(200).json({ balance });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+function parsePositiveAmount(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return num;
+}
+
+function normalizeBase58(address) {
+  if (!address) return null;
+  const trimmed = String(address).trim();
+  if (!TronWeb.isAddress(trimmed)) return null;
+  return trimmed.startsWith("T") ? trimmed : tronWeb.address.fromHex(trimmed);
+}
+
+function extractTxHash(txResult) {
+  if (!txResult) return null;
+  if (typeof txResult === "string") return txResult;
+  return txResult.txid || txResult.transaction?.txID || null;
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function waitForTronReceipt(txHash, { attempts = POLL_ATTEMPTS, intervalMs = POLL_INTERVAL_MS } = {}) {
+  if (!txHash) {
+    return { status: "failed", info: null, reason: "Missing transaction hash" };
   }
-};
 
-export const transfer = async (req, res) => {
-  try {
-    const { to, amount, address, privateKey } = req.body;
-    // await FlashUSDT.methods.transfer(to, amount).send({ from: address, privateKey });
-    
-    const sender = await User.findOne({ address });
-    const receiver = await User.findOne({ address: to });
-
-    if (sender && receiver) {
-      sender.transactions.push({
-        transactionType: 'send',
-        address: to,
-        amount: amount,
-        timestamp: Date.now(),
-      });
-
-      receiver.transactions.push({
-        transactionType: 'receive',
-        address: address,
-        amount: amount,
-        timestamp: Date.now(),
-      });
-
-      await sender.save();
-      await receiver.save();
+  for (let i = 0; i < attempts; i += 1) {
+    try {
+      const info = await tronWeb.trx.getTransactionInfo(txHash);
+      if (info && (info.id || info.receipt)) {
+        const resultCode = info.receipt?.result;
+        if (!resultCode || resultCode === "SUCCESS") {
+          return { status: "confirmed", info, reason: null };
+        }
+        const message = info.resMessage
+          ? Buffer.from(info.resMessage, "hex").toString("utf8")
+          : resultCode;
+        return { status: "failed", info, reason: message || resultCode };
+      }
+    } catch (err) {
+      // Transient RPC/indexing lag during initial propagation; keep polling until timeout.
+      if (i === attempts - 1) {
+        console.warn(`Receipt poll error for ${txHash}:`, err?.message || err);
+      }
     }
 
-    res.status(200).json({ message: 'Token transferred successfully' });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+    if (i < attempts - 1) {
+      await sleep(intervalMs);
+    }
   }
-};
 
-export const mint = async (req, res) => {
-  try {
-    const { amount, address, privateKey } = req.body;
-    // await FlashUSDT.methods.mint(address, amount).send({ from: address, privateKey });
-    if(!amount || !address || !privateKey) return res.status(400).json({message:"bad request"});
-    res.status(200).json({ message: 'Tokens minted successfully' });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+  return { status: "pending", info: null, reason: "Receipt polling timed out" };
+}
+
+async function getDecimals(contract) {
+  const raw = await contract.decimals().call();
+  return Number(raw?.toString?.() ?? raw ?? 6);
+}
+
+function toRawUnits(amount, decimals) {
+  const [whole, fraction = ""] = String(amount).split(".");
+  const padded = (fraction + "0".repeat(decimals)).slice(0, decimals);
+  return BigInt(`${whole}${padded}`).toString();
+}
+
+function fromRawUnits(rawValue, decimals) {
+  const big = BigInt(rawValue?.toString?.() ?? "0");
+  const divisor = 10n ** BigInt(decimals);
+  const whole = big / divisor;
+  const rem = (big % divisor).toString().padStart(decimals, "0").replace(/0+$/, "");
+  return rem ? `${whole}.${rem}` : whole.toString();
+}
+
+async function resolveSignerPrivateKey(userId, overridePrivateKey) {
+  if (overridePrivateKey) return String(overridePrivateKey).trim();
+  const user = await findUserById(userId, { includeSecrets: true });
+  if (!user?.encrypted_private_key) {
+    throw new Error("User signing key not available");
   }
-};
+  return decryptPrivateKey(user.encrypted_private_key);
+}
 
-export const burn = async (req, res) => {
+export async function balanceOf(req, res) {
   try {
-    const { amount, address, privateKey } = req.body;
-    // await FlashUSDT.methods.burn(amount).send({ from: address, privateKey });
-    if(!amount || !address || !privateKey) return res.status(400).json({message:"bad request"});
-    res.status(200).json({ message: 'Tokens burned successfully' });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-};
-
-export const getAllowance = async (req, res) => {
-  try {
-    const { owner, spender } = req.query;
-    // const allowance = await FlashUSDT.methods.allowance(owner, spender).call();
-    const allowance = 1000;
-    res.status(200).json({ allowance });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-};
-
-// New controller for approve function
-export const approve = async (req, res) => {
-  try {
-    const { spender, amount, address, privateKey } = req.body;
-    // await FlashUSDT.methods.approve(spender, amount).send({ from: address, privateKey });
-    if(!spender || !amount || !address || !privateKey ) return res.status(400).json({message:"bad request"});
-    res.status(200).json({ message: 'Approval set successfully' });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-};
-
-// New controller for transferFrom function
-export const transferFrom = async (req, res) => {
-  try {
-    const { from, to, amount, address, privateKey } = req.body;
-    // await FlashUSDT.methods.transferFrom(from, to, amount).send({ from: address, privateKey });
-
-    const sender = await User.findOne({ address: from });
-    const receiver = await User.findOne({ address: to });
-
-    if (sender && receiver) {
-      sender.transactions.push({
-        transactionType: 'send',
-        address: to,
-        amount: amount,
-        timestamp: Date.now(),
-      });
-
-      receiver.transactions.push({
-        transactionType: 'receive',
-        address: from,
-        amount: amount,
-        timestamp: Date.now(),
-      });
-
-      await sender.save();
-      await receiver.save();
+    const rawAddress = req.params.address || req.query.address;
+    const address = normalizeBase58(rawAddress);
+    if (!address) {
+      return res.status(400).json({ error: "Valid TRON address is required" });
     }
 
-    res.status(200).json({ message: 'Token transferred successfully using transferFrom' });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+    const contract = await getFlashUsdtContract();
+    const [decimals, rawBalance] = await Promise.all([
+      getDecimals(contract),
+      contract.balanceOf(address).call(),
+    ]);
+
+    return res.json({
+      address,
+      decimals,
+      balance: fromRawUnits(rawBalance, decimals),
+      rawBalance: rawBalance?.toString?.() ?? "0",
+    });
+  } catch (err) {
+    console.error("balanceOf error:", err);
+    return res.status(500).json({ error: "Failed to fetch balance" });
   }
-};
+}
+
+export async function transfer(req, res) {
+  try {
+    const to = normalizeBase58(req.body?.to);
+    const parsedAmount = parsePositiveAmount(req.body?.amount);
+    if (!to || !parsedAmount) {
+      return res.status(400).json({ error: "Valid to address and positive amount are required" });
+    }
+
+    const sender = await findUserById(req.user.id, { includeSecrets: true });
+    if (!sender) {
+      return res.status(404).json({ error: "Sender not found" });
+    }
+
+    const signerKey = await resolveSignerPrivateKey(sender.id, req.body?.privateKey);
+    const contract = await getFlashUsdtContract(signerKey);
+    const decimals = await getDecimals(contract);
+    const rawAmount = toRawUnits(parsedAmount, decimals);
+
+    const txResult = await contract.transfer(to, rawAmount).send({
+      feeLimit: DEFAULT_FEE_LIMIT,
+      shouldPollResponse: false,
+    });
+    const txHash = extractTxHash(txResult);
+    const receipt = await waitForTronReceipt(txHash);
+
+    const receiver = await findUserByAddress(to);
+    await withTransaction(async (client) => {
+      await client.query(
+        `INSERT INTO user_transactions (user_id, transaction_type, address, amount, tx_hash, status)
+         VALUES ($1, 'send', $2, $3, $4, $5)`,
+        [sender.id, to, parsedAmount, txHash, receipt.status]
+      );
+      if (receiver) {
+        await client.query(
+          `INSERT INTO user_transactions (user_id, transaction_type, address, amount, tx_hash, status)
+           VALUES ($1, 'receive', $2, $3, $4, $5)`,
+          [receiver.id, sender.address, parsedAmount, txHash, receipt.status]
+        );
+      }
+    });
+
+    if (receipt.status === "failed") {
+      return res.status(502).json({
+        error: "Transfer reverted on-chain",
+        reason: receipt.reason,
+        txHash,
+        status: receipt.status,
+      });
+    }
+
+    return res.json({
+      txHash,
+      status: receipt.status,
+      from: sender.address,
+      to,
+      amount: parsedAmount,
+    });
+  } catch (err) {
+    console.error("transfer error:", err);
+    return res.status(500).json({ error: "Transfer failed" });
+  }
+}
+
+export async function mint(req, res) {
+  try {
+    const to = normalizeBase58(req.body?.to);
+    const parsedAmount = parsePositiveAmount(req.body?.amount);
+    if (!to || !parsedAmount) {
+      return res.status(400).json({ error: "Valid to address and positive amount are required" });
+    }
+
+    const minterKey = process.env.TRON_PRIVATE_KEY;
+    if (!minterKey) {
+      return res.status(500).json({ error: "Missing TRON_PRIVATE_KEY for minting" });
+    }
+
+    const contract = await getFlashUsdtContract(minterKey);
+    const decimals = await getDecimals(contract);
+    const rawAmount = toRawUnits(parsedAmount, decimals);
+
+    const txResult = await contract.mint(to, rawAmount).send({
+      feeLimit: DEFAULT_FEE_LIMIT,
+      shouldPollResponse: false,
+    });
+    const txHash = extractTxHash(txResult);
+    const receipt = await waitForTronReceipt(txHash);
+
+    const targetUser = await findUserByAddress(to);
+    if (targetUser) {
+      await recordTransaction({
+        userId: targetUser.id,
+        transactionType: "mint",
+        address: to,
+        amount: parsedAmount,
+        txHash,
+        status: receipt.status,
+      });
+    }
+
+    if (receipt.status === "failed") {
+      return res.status(502).json({
+        error: "Mint reverted on-chain",
+        reason: receipt.reason,
+        txHash,
+        status: receipt.status,
+      });
+    }
+
+    return res.json({ txHash, status: receipt.status, to, amount: parsedAmount });
+  } catch (err) {
+    console.error("mint error:", err);
+    return res.status(500).json({ error: "Mint failed" });
+  }
+}
+
+export async function burn(req, res) {
+  try {
+    const parsedAmount = parsePositiveAmount(req.body?.amount);
+    if (!parsedAmount) {
+      return res.status(400).json({ error: "Positive amount is required" });
+    }
+
+    const sender = await findUserById(req.user.id, { includeSecrets: true });
+    if (!sender) {
+      return res.status(404).json({ error: "User not found" });
+    }
+
+    const signerKey = await resolveSignerPrivateKey(sender.id, req.body?.privateKey);
+    const contract = await getFlashUsdtContract(signerKey);
+    const decimals = await getDecimals(contract);
+    const rawAmount = toRawUnits(parsedAmount, decimals);
+
+    const txResult = await contract.burn(rawAmount).send({
+      feeLimit: DEFAULT_FEE_LIMIT,
+      shouldPollResponse: false,
+    });
+    const txHash = extractTxHash(txResult);
+    const receipt = await waitForTronReceipt(txHash);
+
+    await recordTransaction({
+      userId: sender.id,
+      transactionType: "burn",
+      address: sender.address,
+      amount: parsedAmount,
+      txHash,
+      status: receipt.status,
+    });
+
+    if (receipt.status === "failed") {
+      return res.status(502).json({
+        error: "Burn reverted on-chain",
+        reason: receipt.reason,
+        txHash,
+        status: receipt.status,
+      });
+    }
+
+    return res.json({
+      txHash,
+      status: receipt.status,
+      from: sender.address,
+      amount: parsedAmount,
+    });
+  } catch (err) {
+    console.error("burn error:", err);
+    return res.status(500).json({ error: "Burn failed" });
+  }
+}
+
+export async function allowance(req, res) {
+  try {
+    const owner = normalizeBase58(req.query?.owner);
+    const spender = normalizeBase58(req.query?.spender);
+    if (!owner || !spender) {
+      return res.status(400).json({ error: "Valid owner and spender addresses are required" });
+    }
+
+    const contract = await getFlashUsdtContract();
+    const [decimals, rawAllowance] = await Promise.all([
+      getDecimals(contract),
+      contract.allowance(owner, spender).call(),
+    ]);
+
+    return res.json({
+      owner,
+      spender,
+      allowance: fromRawUnits(rawAllowance, decimals),
+    });
+  } catch (err) {
+    console.error("allowance error:", err);
+    return res.status(500).json({ error: "Failed to fetch allowance" });
+  }
+}
+
+export async function approve(req, res) {
+  try {
+    const spender = normalizeBase58(req.body?.spender);
+    const parsedAmount = parsePositiveAmount(req.body?.amount);
+    if (!spender || !parsedAmount) {
+      return res.status(400).json({ error: "Valid spender address and positive amount are required" });
+    }
+
+    const sender = await findUserById(req.user.id, { includeSecrets: true });
+    if (!sender) {
+      return res.status(404).json({ error: "User not found" });
+    }
+
+    const signerKey = await resolveSignerPrivateKey(sender.id, req.body?.privateKey);
+    const contract = await getFlashUsdtContract(signerKey);
+    const decimals = await getDecimals(contract);
+    const rawAmount = toRawUnits(parsedAmount, decimals);
+
+    const txResult = await contract.approve(spender, rawAmount).send({
+      feeLimit: DEFAULT_FEE_LIMIT,
+      shouldPollResponse: false,
+    });
+    const txHash = extractTxHash(txResult);
+    const receipt = await waitForTronReceipt(txHash);
+
+    await recordTransaction({
+      userId: sender.id,
+      transactionType: "approve",
+      address: spender,
+      amount: parsedAmount,
+      txHash,
+      status: receipt.status,
+    });
+
+    if (receipt.status === "failed") {
+      return res.status(502).json({
+        error: "Approve reverted on-chain",
+        reason: receipt.reason,
+        txHash,
+        status: receipt.status,
+      });
+    }
+
+    return res.json({
+      txHash,
+      status: receipt.status,
+      owner: sender.address,
+      spender,
+      amount: parsedAmount,
+    });
+  } catch (err) {
+    console.error("approve error:", err);
+    return res.status(500).json({ error: "Approve failed" });
+  }
+}
+
+export async function transferFrom(req, res) {
+  try {
+    const from = normalizeBase58(req.body?.from);
+    const to = normalizeBase58(req.body?.to);
+    const parsedAmount = parsePositiveAmount(req.body?.amount);
+    if (!from || !to || !parsedAmount) {
+      return res.status(400).json({ error: "Valid from, to addresses and positive amount are required" });
+    }
+
+    const spender = await findUserById(req.user.id, { includeSecrets: true });
+    if (!spender) {
+      return res.status(404).json({ error: "Spender not found" });
+    }
+
+    const signerKey = await resolveSignerPrivateKey(spender.id, req.body?.privateKey);
+    const contract = await getFlashUsdtContract(signerKey);
+    const decimals = await getDecimals(contract);
+    const rawAmount = toRawUnits(parsedAmount, decimals);
+
+    const txResult = await contract.transferFrom(from, to, rawAmount).send({
+      feeLimit: DEFAULT_FEE_LIMIT,
+      shouldPollResponse: false,
+    });
+    const txHash = extractTxHash(txResult);
+    const receipt = await waitForTronReceipt(txHash);
+
+    const [fromUser, toUser] = await Promise.all([findUserByAddress(from), findUserByAddress(to)]);
+    await withTransaction(async (client) => {
+      if (fromUser) {
+        await client.query(
+          `INSERT INTO user_transactions (user_id, transaction_type, address, amount, tx_hash, status)
+           VALUES ($1, 'send', $2, $3, $4, $5)`,
+          [fromUser.id, to, parsedAmount, txHash, receipt.status]
+        );
+      }
+      if (toUser) {
+        await client.query(
+          `INSERT INTO user_transactions (user_id, transaction_type, address, amount, tx_hash, status)
+           VALUES ($1, 'receive', $2, $3, $4, $5)`,
+          [toUser.id, from, parsedAmount, txHash, receipt.status]
+        );
+      }
+    });
+
+    if (receipt.status === "failed") {
+      return res.status(502).json({
+        error: "transferFrom reverted on-chain",
+        reason: receipt.reason,
+        txHash,
+        status: receipt.status,
+      });
+    }
+
+    return res.json({
+      txHash,
+      status: receipt.status,
+      from,
+      to,
+      amount: parsedAmount,
+    });
+  } catch (err) {
+    console.error("transferFrom error:", err);
+    return res.status(500).json({ error: "transferFrom failed" });
+  }
+}
+
+export { tronWeb };
