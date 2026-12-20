@@ -91,7 +91,13 @@ function getCachedAbi() {
 }
 
 export async function getFlashUsdtContract(signerPrivateKey, contractAddress) {
-  const rawAddress = (contractAddress || DEFAULT_CONTRACT_ADDRESS || "").trim();
+  const envContractAddress = (
+    process.env.FLASHUSDT_CONTRACT_ADDRESS ||
+    process.env.TRON_CONTRACT_ADDRESS ||
+    DEFAULT_CONTRACT_ADDRESS ||
+    ""
+  ).trim();
+  const rawAddress = (contractAddress || envContractAddress).trim();
   const address =
     rawAddress && TronWeb.isAddress(rawAddress)
       ? rawAddress.startsWith("T")
