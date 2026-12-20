@@ -1,16 +1,17 @@
 import express from "express";
-import fs from "fs";
-import path from "path";
+import fs from "node:fs";
+import path from "node:path";
 import * as authController from "../controllers/authController.js";
 import * as tokenController from "../controllers/tokenController.js";
-import User, {
+import auth from "../middleware/auth.js";
+import {
   findUserById,
   addUserTransaction,
   getUserTransactions,
 } from "../models/User.js";
 import {
-  getFlashUSDTContract,
-  FlashUSDTDeploymentMeta,
+  getFlashUsdtContract,
+  flashUsdtAddress,
 } from "../utils/FlashUSDT.js";
 
 const router = express.Router();
@@ -36,20 +37,29 @@ router.get("/manifest", async (req, res) => {
 
   let contractInstance = null;
   try {
-    contractInstance = await getFlashUSDTContract();
+    contractInstance = await getFlashUsdtContract();
   } catch (err) {
     console.error("Error resolving FlashUSDT contract for manifest:", err.message);
   }
 
   const forwardedProto = req.get("x-forwarded-proto");
-  const protocol = forwardedProto ? forwardedProto.split(",")[0].trim() : req.protocol;
+  const protocol = forwardedProto
+    ? forwardedProto.split(",")[0].trim()
+    : req.protocol;
   const host = req.get("host");
-  const inferredBaseUrl = host ? `${protocol}://${host}` : "https://flash-usdt-i41s.onrender.com";
+  const inferredBaseUrl = host
+    ? `${protocol}://${host}`
+    : "https://flash-usdt-i41s.onrender.com";
   const backendBaseUrl = (
     process.env.BACKEND_URL ||
     process.env.RENDER_EXTERNAL_URL ||
     inferredBaseUrl
   ).replace(/\/+$/, "");
+
+  const deploymentMeta = {
+    contractAddress: flashUsdtAddress || null,
+    fullHost: process.env.TRON_FULL_HOST || "https://api.trongrid.io",
+  };
 
   res.status(200).json({
     backendBaseUrl,
@@ -64,12 +74,12 @@ router.get("/manifest", async (req, res) => {
       mint: "/api/token/mint",
       burn: "/api/token/burn",
       approve: "/api/token/approve",
-      transferFrom: "/api/token/transfer-from",
+      transferFrom: "/api/token/transferFrom",
     },
     contract: {
       name: artifact?.contractName || "FlashUSDT",
       networks,
-      deploymentMeta: FlashUSDTDeploymentMeta,
+      deploymentMeta,
       hasFlashUsdtClient: Boolean(contractInstance),
     },
   });
@@ -77,16 +87,22 @@ router.get("/manifest", async (req, res) => {
 
 router.post("/auth/register", authController.register);
 router.post("/auth/login", authController.login);
-router.get("/token/balance", tokenController.getBalance);
-router.get("/token/allowance", tokenController.getAllowance);
-router.post("/token/transfer", tokenController.transfer);
-router.post("/token/mint", tokenController.mint);
-router.post("/token/burn", tokenController.burn);
-router.post("/token/approve", tokenController.approve);
-router.post("/token/transfer-from", tokenController.transferFrom);
 
-router.get("/user/:userId/overview", async (req, res) => {
+router.get("/token/balance", auth, tokenController.balanceOf);
+router.get("/token/allowance", auth, tokenController.allowance);
+router.post("/token/transfer", auth, tokenController.transfer);
+router.post("/token/mint", auth, tokenController.mint);
+router.post("/token/burn", auth, tokenController.burn);
+router.post("/token/approve", auth, tokenController.approve);
+router.post("/token/transfer-from", auth, tokenController.transferFrom);
+
+router.get("/user/:userId/overview", auth, async (req, res) => {
   try {
+    const requestedId = String(req.params.userId);
+    if (String(req.user?.id) !== requestedId && req.user?.role !== "admin") {
+      return res.status(403).json({ message: "Forbidden" });
+    }
+
     const user = await findUserById(req.params.userId);
     if (!user) {
       return res.status(404).json({ message: "User not found" });
@@ -106,16 +122,23 @@ router.get("/user/:userId/overview", async (req, res) => {
   }
 });
 
-router.post("/user/:userId/transactions", async (req, res) => {
+router.post("/user/:userId/transactions", auth, async (req, res) => {
   try {
-    const { transactionType, address, amount } = req.body;
+    const requestedId = String(req.params.userId);
+    if (String(req.user?.id) !== requestedId && req.user?.role !== "admin") {
+      return res.status(403).json({ message: "Forbidden" });
+    }
+
+    const { transactionType, address, amount, txHash, status } = req.body || {};
     const saved = await addUserTransaction({
       userId: req.params.userId,
       transactionType,
       address,
       amount,
+      txHash,
+      status,
     });
-    return res.status(201).json({ transaction: saved, userExists: Boolean(User) });
+    return res.status(201).json({ transaction: saved });
   } catch (error) {
     return res.status(500).json({ message: error.message });
   }
