@@ -1,9 +1,9 @@
 import { pool } from "../config/dbconnection.js";
 
 const PUBLIC_USER_COLUMNS =
-  "id, name, email, address, created_at, updated_at";
+  "id, name, email, address, contract_address, token_decimals, created_at, updated_at";
 const SECRET_USER_COLUMNS =
-  "id, name, email, password_hash, address, encrypted_private_key, created_at, updated_at";
+  "id, name, email, password_hash, address, contract_address, token_decimals, encrypted_private_key, created_at, updated_at";
 
 export async function findUserById(id, { includeSecrets = false } = {}) {
   const cols = includeSecrets ? SECRET_USER_COLUMNS : PUBLIC_USER_COLUMNS;
@@ -42,14 +42,35 @@ export async function createUser({
   passwordHash,
   address,
   encryptedPrivateKey,
+  contractAddress = null,
+  tokenDecimals = 6,
 }) {
   const { rows } = await pool.query(
-    `INSERT INTO users (name, email, password_hash, address, encrypted_private_key)
-     VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO users (name, email, password_hash, address, encrypted_private_key, contract_address, token_decimals)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
      RETURNING ${PUBLIC_USER_COLUMNS}`,
-    [name, email, passwordHash, address, encryptedPrivateKey]
+    [name, email, passwordHash, address, encryptedPrivateKey, contractAddress, tokenDecimals]
   );
   return rows[0];
+}
+
+export async function updateUserTokenConfig({
+  userId,
+  address,
+  contractAddress,
+  decimals = 6,
+}) {
+  const { rows } = await pool.query(
+    `UPDATE users
+     SET address = $2,
+         contract_address = $3,
+         token_decimals = $4,
+         updated_at = NOW()
+     WHERE id = $1
+     RETURNING ${PUBLIC_USER_COLUMNS}`,
+    [userId, address, contractAddress, decimals]
+  );
+  return rows[0] || null;
 }
 
 export async function recordTransaction({
@@ -124,6 +145,7 @@ export default {
   findUserByEmail,
   findUserByAddress,
   createUser,
+  updateUserTokenConfig,
   recordTransaction,
   addUserTransaction,
   getUserTransactions,
