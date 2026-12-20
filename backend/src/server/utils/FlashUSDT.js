@@ -1,33 +1,108 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { TronWeb } from "tronweb";
 
-function resolveBaseDir() {
-  if (typeof __dirname === "string" && __dirname) {
-    return __dirname;
-  }
-  return process.cwd();
+const __filename = fileURLToPath(import.meta.url);
+const __dirnameResolved = path.dirname(__filename);
+
+const DEFAULT_FULL_HOST =
+  process.env.TRON_FULL_HOST?.trim() ||
+  process.env.TRON_PRO_HOST?.trim() ||
+  "https://api.trongrid.io";
+
+const DEFAULT_CONTRACT_ADDRESS = (
+  process.env.FLASHUSDT_CONTRACT_ADDRESS ||
+  process.env.TRON_CONTRACT_ADDRESS ||
+  ""
+).trim();
+
+function buildHeaders() {
+  const apiKey = (
+    process.env.TRON_PRO_API_KEY ||
+    process.env.TRONGRID_API_KEY ||
+    ""
+  ).trim();
+  return apiKey ? { "TRON-PRO-API-KEY": apiKey } : {};
 }
 
-const __dirnameResolved = resolveBaseDir();
+function normalizePrivateKey(privateKey) {
+  if (!privateKey) return undefined;
+  const trimmed = String(privateKey).trim().replace(/^0x/i, "");
+  return trimmed || undefined;
+}
 
 function loadAbi() {
   if (process.env.FLASHUSDT_ABI) {
     const parsed = JSON.parse(process.env.FLASHUSDT_ABI);
-    return Array.isArray(parsed) ? parsed : parsed.abi;
+    const abi = Array.isArray(parsed) ? parsed : parsed?.abi;
+    if (!Array.isArray(abi) || abi.length === 0) {
+      throw new Error("FLASHUSDT_ABI is set but contains no ABI array");
+    }
+    return abi;
   }
 
   const candidates = [
     path.resolve(__dirnameResolved, "../../contracts/FlashUSDT.json"),
+    path.resolve(__dirnameResolved, "../../../token_dev/build/contracts/FlashUSDT.json"),
     path.resolve(process.cwd(), "token_dev/build/contracts/FlashUSDT.json"),
     path.resolve(process.cwd(), "../token_dev/build/contracts/FlashUSDT.json"),
+    path.resolve(process.cwd(), "src/contracts/FlashUSDT.json"),
   ];
 
   const abiPath = candidates.find((p) => fs.existsSync(p));
   if (!abiPath) {
-    throw new Error(`FlashUSDT.json artifact not found. Checked: ${candidates.join(", ")}`);
+    throw new Error(
+      `FlashUSDT.json artifact not found. Checked: ${candidates.join(", ")}`
+    );
   }
 
   const artifact = JSON.parse(fs.readFileSync(abiPath, "utf8"));
-  return Array.isArray(artifact) ? artifact : artifact.abi;
+  const abi = Array.isArray(artifact) ? artifact : artifact?.abi;
+  if (!Array.isArray(abi) || abi.length === 0) {
+    throw new Error(`Invalid ABI format in ${abiPath}`);
+  }
+  return abi;
+}
+
+export function createTronWebClient(privateKey) {
+  const normalizedKey = normalizePrivateKey(privateKey);
+  const headers = buildHeaders();
+  const options = {
+    fullHost: DEFAULT_FULL_HOST,
+    ...(Object.keys(headers).length ? { headers } : {}),
+    ...(normalizedKey ? { privateKey: normalizedKey } : {}),
+  };
+
+  const client = new TronWeb(options);
+  if (normalizedKey) {
+    client.setPrivateKey(normalizedKey);
+  }
+  return client;
+}
+
+export const tronWeb = createTronWebClient(process.env.TRON_PRIVATE_KEY);
+
+let cachedAbi = null;
+function getCachedAbi() {
+  if (!cachedAbi) {
+    cachedAbi = loadAbi();
+  }
+  return cachedAbi;
+}
+
+export async function getFlashUsdtContract(signerPrivateKey, contractAddress) {
+  const address = (contractAddress || DEFAULT_CONTRACT_ADDRESS || "").trim();
+  if (!address || !TronWeb.isAddress(address)) {
+    throw new Error(
+      "Missing or invalid FLASHUSDT_CONTRACT_ADDRESS (or TRON_CONTRACT_ADDRESS)"
+    );
+  }
+
+  const abi = getCachedAbi();
+  const client = signerPrivateKey
+    ? createTronWebClient(signerPrivateKey)
+    : tronWeb;
+
+  return client.contract(abi, address);
 }
