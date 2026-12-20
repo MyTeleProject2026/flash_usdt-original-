@@ -57,8 +57,8 @@ export async function recordTransaction({
   transactionType,
   address,
   amount,
-  txHash,
-  status,
+  txHash = null,
+  status = "confirmed",
 }) {
   const { rows } = await pool.query(
     `INSERT INTO user_transactions (user_id, transaction_type, address, amount, tx_hash, status)
@@ -67,6 +67,37 @@ export async function recordTransaction({
     [userId, transactionType, address, amount, txHash, status]
   );
   return rows[0];
+}
+
+export async function addUserTransaction({
+  userId,
+  transactionType,
+  address,
+  amount,
+  txHash = null,
+  status = "confirmed",
+}) {
+  return recordTransaction({
+    userId,
+    transactionType,
+    address,
+    amount,
+    txHash,
+    status,
+  });
+}
+
+export async function getUserTransactions(userId, limit = 100) {
+  const safeLimit = Number.isInteger(limit) && limit > 0 ? Math.min(limit, 500) : 100;
+  const { rows } = await pool.query(
+    `SELECT *
+     FROM user_transactions
+     WHERE user_id = $1
+     ORDER BY created_at DESC, id DESC
+     LIMIT $2`,
+    [userId, safeLimit]
+  );
+  return rows;
 }
 
 export async function withTransaction(callback) {
@@ -87,3 +118,14 @@ export async function withTransaction(callback) {
     client.release();
   }
 }
+
+export default {
+  findUserById,
+  findUserByEmail,
+  findUserByAddress,
+  createUser,
+  recordTransaction,
+  addUserTransaction,
+  getUserTransactions,
+  withTransaction,
+};
