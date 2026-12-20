@@ -18,9 +18,13 @@ function getJwtSecret() {
 
 async function generateTronAccount() {
   const account = await TronWeb.createAccount();
+  const privateKey = String(account.privateKey || "").trim().replace(/^0x/i, "");
+  if (!/^[0-9a-fA-F]{64}$/.test(privateKey)) {
+    throw new Error("Generated TRON private key is invalid");
+  }
   return {
     address: account.address.base58,
-    privateKey: account.privateKey,
+    privateKey,
   };
 }
 
@@ -51,9 +55,11 @@ export const register = asyncHandler(async (req, res) => {
       encryptedPrivateKey,
     });
 
-    const token = jwt.sign({ id: user.id, userId: user.id }, getJwtSecret(), {
-      expiresIn: JWT_EXPIRES_IN,
-    });
+    const token = jwt.sign(
+      { id: user.id, userId: user.id, ...(user.role ? { role: user.role } : {}) },
+      getJwtSecret(),
+      { expiresIn: JWT_EXPIRES_IN }
+    );
 
     return res.status(201).json({
       token,
@@ -67,7 +73,7 @@ export const register = asyncHandler(async (req, res) => {
     });
   } catch (error) {
     console.error("register error:", error);
-    return res.status(500).json({ message: error.message || "Registration failed" });
+    return res.status(500).json({ message: "Registration failed" });
   }
 });
 
@@ -91,9 +97,11 @@ export const login = asyncHandler(async (req, res) => {
       return res.status(401).json({ message: "Invalid email or password" });
     }
 
-    const token = jwt.sign({ id: user.id, userId: user.id }, getJwtSecret(), {
-      expiresIn: JWT_EXPIRES_IN,
-    });
+    const token = jwt.sign(
+      { id: user.id, userId: user.id, ...(user.role ? { role: user.role } : {}) },
+      getJwtSecret(),
+      { expiresIn: JWT_EXPIRES_IN }
+    );
 
     return res.status(200).json({
       token,
@@ -107,6 +115,6 @@ export const login = asyncHandler(async (req, res) => {
     });
   } catch (error) {
     console.error("login error:", error);
-    return res.status(500).json({ message: error.message || "Login failed" });
+    return res.status(500).json({ message: "Login failed" });
   }
 });
