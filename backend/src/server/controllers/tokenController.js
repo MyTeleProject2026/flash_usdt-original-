@@ -78,26 +78,40 @@ async function waitForTronReceipt(
   return { status: "pending", info: null, reason: "Receipt polling timed out" };
 }
 
-async function getDecimals(contract) {
-  const raw = await contract.decimals().call();
-  const parsed = Number(raw?.toString?.() ?? raw ?? 6);
+function normalizeDecimals(rawDecimals) {
+  const rawVal =
+    typeof rawDecimals === "bigint"
+      ? rawDecimals.toString()
+      : rawDecimals?.toString?.() ?? rawDecimals ?? 6;
+  const parsed = Number(rawVal);
   return Number.isInteger(parsed) && parsed >= 0 && parsed <= 18 ? parsed : 6;
 }
 
+async function getDecimals(contract) {
+  const raw = await contract.decimals().call();
+  return normalizeDecimals(raw);
+}
+
 function toRawUnits(amountStr, decimals) {
+  const safeDecimals = normalizeDecimals(decimals);
   const [whole = "0", fraction = ""] = String(amountStr).split(".");
   const cleanWhole = whole.replace(/^0+(?=\d)/, "") || "0";
-  const padded = (fraction + "0".repeat(decimals)).slice(0, decimals);
+  const padded = (fraction + "0".repeat(safeDecimals)).slice(0, safeDecimals);
   return BigInt(`${cleanWhole}${padded}`).toString();
 }
 
 function fromRawUnits(rawValue, decimals) {
-  const big = BigInt(rawValue?.toString?.() ?? "0");
-  const divisor = 10n ** BigInt(decimals);
+  const safeDecimals = normalizeDecimals(decimals);
+  const rawStr =
+    typeof rawValue === "bigint"
+      ? rawValue.toString()
+      : rawValue?.toString?.() ?? "0";
+  const big = BigInt(rawStr);
+  const divisor = 10n ** BigInt(safeDecimals);
   const whole = big / divisor;
   const rem = (big % divisor)
     .toString()
-    .padStart(decimals, "0")
+    .padStart(safeDecimals, "0")
     .replace(/0+$/, "");
   return rem ? `${whole}.${rem}` : whole.toString();
 }
