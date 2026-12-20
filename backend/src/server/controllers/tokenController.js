@@ -107,7 +107,7 @@ function fromRawUnits(rawValue, decimals) {
       ? rawValue.toString()
       : rawValue?.toString?.() ?? "0";
   const big = BigInt(rawStr);
-  const divisor = 10n ** BigInt(safeDecimals);
+  const divisor = BigInt(`1${"0".repeat(safeDecimals)}`);
   const whole = big / divisor;
   const rem = (big % divisor)
     .toString()
