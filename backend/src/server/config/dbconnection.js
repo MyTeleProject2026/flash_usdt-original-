@@ -1,11 +1,21 @@
-import pkg from "pg";
+import pg from "pg";
 import dotenv from "dotenv";
 
 dotenv.config();
-const { Pool } = pkg;
+
+const { Pool } = pg;
+
+const connectionString = process.env.DATABASE_URL;
+if (!connectionString) {
+  throw new Error("Missing DATABASE_URL environment variable");
+}
 
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
+  connectionString,
+  ssl: { rejectUnauthorized: true },
+  max: Number(process.env.PG_POOL_MAX || 10),
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: Number(process.env.PG_CONNECT_TIMEOUT_MS || 15000),
 });
 
 pool.on("error", (err) => {
@@ -13,13 +23,11 @@ pool.on("error", (err) => {
 });
 
 const connectDb = async () => {
+  const client = await pool.connect();
   try {
-    const client = await pool.connect();
     console.log("Db connected:", client.database);
+  } finally {
     client.release();
-  } catch (err) {
-    console.error("DB connection failed:", err);
-    process.exit(1);
   }
 };
 
