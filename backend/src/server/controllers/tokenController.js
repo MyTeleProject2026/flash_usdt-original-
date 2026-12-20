@@ -109,7 +109,7 @@ async function resolveSignerPrivateKey(userId, overridePrivateKey) {
   return decryptPrivateKey(user.encrypted_private_key);
 }
 
-export async function balanceOf(req, res) {
+export const balanceOf = async (req, res) => {
   try {
     const rawAddress = req.params.address || req.query.address;
     const address = normalizeBase58(rawAddress);
@@ -123,19 +123,22 @@ export async function balanceOf(req, res) {
       contract.balanceOf(address).call(),
     ]);
 
-    return res.json({
+    return res.status(200).json({
       address,
       decimals,
       balance: fromRawUnits(rawBalance, decimals),
       rawBalance: rawBalance?.toString?.() ?? "0",
     });
-  } catch (err) {
-    console.error("balanceOf error:", err);
-    return res.status(500).json({ error: "Failed to fetch balance" });
+  } catch (error) {
+    console.error("balanceOf error:", error);
+    return res.status(500).json({
+      error: "Failed to fetch balance",
+      reason: error?.message || "Unknown error",
+    });
   }
-}
+};
 
-export async function transfer(req, res) {
+export const transfer = async (req, res) => {
   try {
     const to = normalizeBase58(req.body?.to);
     const parsedAmount = parsePositiveAmount(req.body?.amount);
@@ -160,9 +163,13 @@ export async function transfer(req, res) {
       shouldPollResponse: false,
     });
     const txHash = extractTxHash(txResult);
-    const receipt = await waitForTronReceipt(txHash);
+    if (!txHash) {
+      return res.status(502).json({ error: "Transfer broadcast returned no txHash" });
+    }
 
+    const receipt = await waitForTronReceipt(txHash);
     const receiver = await findUserByAddress(to);
+
     await withTransaction(async (client) => {
       await client.query(
         `INSERT INTO user_transactions (user_id, transaction_type, address, amount, tx_hash, status)
@@ -187,20 +194,24 @@ export async function transfer(req, res) {
       });
     }
 
-    return res.json({
+    return res.status(200).json({
+      message: "Token transferred successfully",
       txHash,
       status: receipt.status,
       from: sender.address,
       to,
       amount: parsedAmount,
     });
-  } catch (err) {
-    console.error("transfer error:", err);
-    return res.status(500).json({ error: "Transfer failed" });
+  } catch (error) {
+    console.error("transfer error:", error);
+    return res.status(500).json({
+      error: "Transfer failed",
+      reason: error?.message || "Unknown error",
+    });
   }
-}
+};
 
-export async function mint(req, res) {
+export const mint = async (req, res) => {
   try {
     const to = normalizeBase58(req.body?.to);
     const parsedAmount = parsePositiveAmount(req.body?.amount);
@@ -224,8 +235,11 @@ export async function mint(req, res) {
       shouldPollResponse: false,
     });
     const txHash = extractTxHash(txResult);
-    const receipt = await waitForTronReceipt(txHash);
+    if (!txHash) {
+      return res.status(502).json({ error: "Mint broadcast returned no txHash" });
+    }
 
+    const receipt = await waitForTronReceipt(txHash);
     const targetUser = await findUserByAddress(to);
     if (targetUser) {
       await recordTransaction({
@@ -247,14 +261,22 @@ export async function mint(req, res) {
       });
     }
 
-    return res.json({ txHash, status: receipt.status, to, amount: parsedAmount });
-  } catch (err) {
-    console.error("mint error:", err);
-    return res.status(500).json({ error: "Mint failed" });
+    return res.status(200).json({
+      txHash,
+      status: receipt.status,
+      to,
+      amount: parsedAmount,
+    });
+  } catch (error) {
+    console.error("mint error:", error);
+    return res.status(500).json({
+      error: "Mint failed",
+      reason: error?.message || "Unknown error",
+    });
   }
-}
+};
 
-export async function burn(req, res) {
+export const burn = async (req, res) => {
   try {
     const parsedAmount = parsePositiveAmount(req.body?.amount);
     if (!parsedAmount) {
@@ -276,8 +298,11 @@ export async function burn(req, res) {
       shouldPollResponse: false,
     });
     const txHash = extractTxHash(txResult);
-    const receipt = await waitForTronReceipt(txHash);
+    if (!txHash) {
+      return res.status(502).json({ error: "Burn broadcast returned no txHash" });
+    }
 
+    const receipt = await waitForTronReceipt(txHash);
     await recordTransaction({
       userId: sender.id,
       transactionType: "burn",
@@ -296,19 +321,22 @@ export async function burn(req, res) {
       });
     }
 
-    return res.json({
+    return res.status(200).json({
       txHash,
       status: receipt.status,
       from: sender.address,
       amount: parsedAmount,
     });
-  } catch (err) {
-    console.error("burn error:", err);
-    return res.status(500).json({ error: "Burn failed" });
+  } catch (error) {
+    console.error("burn error:", error);
+    return res.status(500).json({
+      error: "Burn failed",
+      reason: error?.message || "Unknown error",
+    });
   }
-}
+};
 
-export async function allowance(req, res) {
+export const allowance = async (req, res) => {
   try {
     const owner = normalizeBase58(req.query?.owner);
     const spender = normalizeBase58(req.query?.spender);
@@ -324,18 +352,21 @@ export async function allowance(req, res) {
       contract.allowance(owner, spender).call(),
     ]);
 
-    return res.json({
+    return res.status(200).json({
       owner,
       spender,
       allowance: fromRawUnits(rawAllowance, decimals),
     });
-  } catch (err) {
-    console.error("allowance error:", err);
-    return res.status(500).json({ error: "Failed to fetch allowance" });
+  } catch (error) {
+    console.error("allowance error:", error);
+    return res.status(500).json({
+      error: "Failed to fetch allowance",
+      reason: error?.message || "Unknown error",
+    });
   }
-}
+};
 
-export async function approve(req, res) {
+export const approve = async (req, res) => {
   try {
     const spender = normalizeBase58(req.body?.spender);
     const parsedAmount = parsePositiveAmount(req.body?.amount);
@@ -360,8 +391,11 @@ export async function approve(req, res) {
       shouldPollResponse: false,
     });
     const txHash = extractTxHash(txResult);
-    const receipt = await waitForTronReceipt(txHash);
+    if (!txHash) {
+      return res.status(502).json({ error: "Approve broadcast returned no txHash" });
+    }
 
+    const receipt = await waitForTronReceipt(txHash);
     await recordTransaction({
       userId: sender.id,
       transactionType: "approve",
@@ -380,20 +414,23 @@ export async function approve(req, res) {
       });
     }
 
-    return res.json({
+    return res.status(200).json({
       txHash,
       status: receipt.status,
       owner: sender.address,
       spender,
       amount: parsedAmount,
     });
-  } catch (err) {
-    console.error("approve error:", err);
-    return res.status(500).json({ error: "Approve failed" });
+  } catch (error) {
+    console.error("approve error:", error);
+    return res.status(500).json({
+      error: "Approve failed",
+      reason: error?.message || "Unknown error",
+    });
   }
-}
+};
 
-export async function transferFrom(req, res) {
+export const transferFrom = async (req, res) => {
   try {
     const from = normalizeBase58(req.body?.from);
     const to = normalizeBase58(req.body?.to);
@@ -419,12 +456,16 @@ export async function transferFrom(req, res) {
       shouldPollResponse: false,
     });
     const txHash = extractTxHash(txResult);
-    const receipt = await waitForTronReceipt(txHash);
+    if (!txHash) {
+      return res.status(502).json({ error: "transferFrom broadcast returned no txHash" });
+    }
 
+    const receipt = await waitForTronReceipt(txHash);
     const [fromUser, toUser] = await Promise.all([
       findUserByAddress(from),
       findUserByAddress(to),
     ]);
+
     await withTransaction(async (client) => {
       if (fromUser) {
         await client.query(
@@ -451,17 +492,20 @@ export async function transferFrom(req, res) {
       });
     }
 
-    return res.json({
+    return res.status(200).json({
       txHash,
       status: receipt.status,
       from,
       to,
       amount: parsedAmount,
     });
-  } catch (err) {
-    console.error("transferFrom error:", err);
-    return res.status(500).json({ error: "transferFrom failed" });
+  } catch (error) {
+    console.error("transferFrom error:", error);
+    return res.status(500).json({
+      error: "transferFrom failed",
+      reason: error?.message || "Unknown error",
+    });
   }
-}
+};
 
 export { tronWeb };
