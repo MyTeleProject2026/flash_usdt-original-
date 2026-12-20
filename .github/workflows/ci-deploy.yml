@@ -37,7 +37,12 @@ jobs:
           cache-dependency-path: ${{ steps.lockfile.outputs.path }}
 
       - name: Install dependencies
-        run: npm ci
+        run: |
+          if [ -f "package-lock.json" ] || [ -f "npm-shrinkwrap.json" ]; then
+            npm ci
+          else
+            npm install --no-audit --no-fund
+          fi
 
       - name: Build backend
         run: npm run build
