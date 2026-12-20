@@ -7,7 +7,7 @@
     "start": "node dist/server/server.js",
     "dev": "nodemon src/server/server.js",
     "build": "babel src --out-dir dist && node -e \"require('fs').writeFileSync('dist/package.json', JSON.stringify({ type: 'commonjs' }))\"",
-    "postbuild": "node -e \"const fs=require('fs'),p='dist/server/utils/FlashUSDT.js';if(fs.existsSync(p)){let c=fs.readFileSync(p,'utf8');if(!c.includes('__tronwebMod')){c=c.replace(/^(?:[\\\"']use strict[\\\"'];\\s*\\n)?/,m=>(m||'')+'const __tronwebMod=require(\\\"tronweb\\\");const TronWeb=__tronwebMod?.TronWeb||__tronwebMod?.default||__tronwebMod;\\n');c=c.replace(/var _tronweb = _interopRequireDefault\\(require\\([\\\"']tronweb[\\\"']\\)\\);\\s*\\n?/g,'').replace(/_tronweb\\[[\\\"']default[\\\"']\\]/g,'TronWeb');fs.writeFileSync(p,c,'utf8');}}\""
+    "postbuild": "node -e \"const fs=require('fs'),p='dist/server/utils/FlashUSDT.js';if(fs.existsSync(p)){let c=fs.readFileSync(p,'utf8');if(!c.includes('__tronwebMod')){c=c.replace(/^(?:[\\\"']use strict[\\\"'];\\s*\\n)?/,m=>(m||'')+'const __tronwebMod=require(\\\"tronweb\\\");const TronWeb=__tronwebMod?.TronWeb||__tronwebMod?.default||__tronwebMod;\\n');c=c.replace(/var _tronweb = _interopRequireDefault\\(require\\([\\\"']tronweb[\\\"']\\)\\);\\s*\\n?/g,'').replace(/_tronweb\\[[\\\"']default[\\\"']\\]/g,'TronWeb');fs.writeFileSync(p,c,'utf8');}}\" && node --check dist/server/server.js && node --check dist/server/controllers/tokenController.js"
   },
   "dependencies": {
     "bcrypt": "^5.1.1",
