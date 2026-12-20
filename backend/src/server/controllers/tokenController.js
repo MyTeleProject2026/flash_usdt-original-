@@ -33,6 +33,15 @@ function normalizeBase58(address) {
   return trimmed.startsWith("T") ? trimmed : tronWeb.address.fromHex(trimmed);
 }
 
+function resolveContractAddress(req, user) {
+  return (
+    req.body?.contractAddress ||
+    req.query?.contractAddress ||
+    user?.contract_address ||
+    undefined
+  );
+}
+
 function extractTxHash(txResult) {
   if (!txResult) return null;
   if (typeof txResult === "string") return txResult;
@@ -177,9 +186,10 @@ export const balanceOf = async (req, res) => {
     if (!address) {
       return res.status(400).json({ error: "Valid TRON address is required" });
     }
-    const contractAddress = req.query?.contractAddress || req.body?.contractAddress;
+
+    const user = req.user?.id ? await findUserById(req.user.id) : null;
+    const contractAddress = resolveContractAddress(req, user);
     const contract = await getFlashUsdtContract(null, contractAddress);
-    
 
     const [decimals, rawBalance] = await Promise.all([
       getDecimals(contract),
@@ -228,7 +238,8 @@ export const broadcastBalance = async (req, res) => {
     }
 
     const signerKey = await resolveSignerPrivateKey(user.id, req.body?.privateKey);
-    const contract = await getFlashUsdtContract(signerKey);
+    const contractAddress = resolveContractAddress(req, user);
+    const contract = await getFlashUsdtContract(signerKey, contractAddress);
 
     const [decimals, rawBalance] = await Promise.all([
       getDecimals(contract),
@@ -277,6 +288,11 @@ export const broadcastBalance = async (req, res) => {
 
 export const transfer = async (req, res) => {
   try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return res.status(401).json({ error: "Authorization required" });
+    }
+
     const to = normalizeBase58(req.body?.to);
     const parsedAmount = parsePositiveAmount(req.body?.amount);
     if (!to || !parsedAmount) {
@@ -285,13 +301,14 @@ export const transfer = async (req, res) => {
         .json({ error: "Valid to address and positive amount are required" });
     }
 
-    const sender = await findUserById(req.user.id, { includeSecrets: true });
+    const sender = await findUserById(userId, { includeSecrets: true });
     if (!sender) {
       return res.status(404).json({ error: "Sender not found" });
     }
 
     const signerKey = await resolveSignerPrivateKey(sender.id, req.body?.privateKey);
-    const contract = await getFlashUsdtContract(signerKey);
+    const contractAddress = resolveContractAddress(req, sender);
+    const contract = await getFlashUsdtContract(signerKey, contractAddress);
     const decimals = await getDecimals(contract);
     const rawAmount = toRawUnits(parsedAmount, decimals);
 
@@ -375,7 +392,9 @@ export const mint = async (req, res) => {
       return res.status(500).json({ error: "Missing TRON_PRIVATE_KEY for minting" });
     }
 
-    const contract = await getFlashUsdtContract(minterKey);
+    const requester = req.user?.id ? await findUserById(req.user.id) : null;
+    const contractAddress = resolveContractAddress(req, requester);
+    const contract = await getFlashUsdtContract(minterKey, contractAddress);
     const decimals = await getDecimals(contract);
     const rawAmount = toRawUnits(parsedAmount, decimals);
 
@@ -427,18 +446,24 @@ export const mint = async (req, res) => {
 
 export const burn = async (req, res) => {
   try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return res.status(401).json({ error: "Authorization required" });
+    }
+
     const parsedAmount = parsePositiveAmount(req.body?.amount);
     if (!parsedAmount) {
       return res.status(400).json({ error: "Positive amount is required" });
     }
 
-    const sender = await findUserById(req.user.id, { includeSecrets: true });
+    const sender = await findUserById(userId, { includeSecrets: true });
     if (!sender) {
       return res.status(404).json({ error: "User not found" });
     }
 
     const signerKey = await resolveSignerPrivateKey(sender.id, req.body?.privateKey);
-    const contract = await getFlashUsdtContract(signerKey);
+    const contractAddress = resolveContractAddress(req, sender);
+    const contract = await getFlashUsdtContract(signerKey, contractAddress);
     const decimals = await getDecimals(contract);
     const rawAmount = toRawUnits(parsedAmount, decimals);
 
@@ -495,7 +520,9 @@ export const allowance = async (req, res) => {
         .json({ error: "Valid owner and spender addresses are required" });
     }
 
-    const contract = await getFlashUsdtContract();
+    const user = req.user?.id ? await findUserById(req.user.id) : null;
+    const contractAddress = resolveContractAddress(req, user);
+    const contract = await getFlashUsdtContract(null, contractAddress);
     const [decimals, rawAllowance] = await Promise.all([
       getDecimals(contract),
       contract.allowance(owner, spender).call(),
@@ -518,6 +545,11 @@ export const allowance = async (req, res) => {
 
 export const approve = async (req, res) => {
   try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return res.status(401).json({ error: "Authorization required" });
+    }
+
     const spender = normalizeBase58(req.body?.spender);
     const parsedAmount = parsePositiveAmount(req.body?.amount);
     if (!spender || !parsedAmount) {
@@ -526,13 +558,14 @@ export const approve = async (req, res) => {
         .json({ error: "Valid spender address and positive amount are required" });
     }
 
-    const sender = await findUserById(req.user.id, { includeSecrets: true });
+    const sender = await findUserById(userId, { includeSecrets: true });
     if (!sender) {
       return res.status(404).json({ error: "User not found" });
     }
 
     const signerKey = await resolveSignerPrivateKey(sender.id, req.body?.privateKey);
-    const contract = await getFlashUsdtContract(signerKey);
+    const contractAddress = resolveContractAddress(req, sender);
+    const contract = await getFlashUsdtContract(signerKey, contractAddress);
     const decimals = await getDecimals(contract);
     const rawAmount = toRawUnits(parsedAmount, decimals);
 
@@ -582,6 +615,11 @@ export const approve = async (req, res) => {
 
 export const transferFrom = async (req, res) => {
   try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return res.status(401).json({ error: "Authorization required" });
+    }
+
     const from = normalizeBase58(req.body?.from);
     const to = normalizeBase58(req.body?.to);
     const parsedAmount = parsePositiveAmount(req.body?.amount);
@@ -591,13 +629,14 @@ export const transferFrom = async (req, res) => {
         .json({ error: "Valid from, to addresses and positive amount are required" });
     }
 
-    const spender = await findUserById(req.user.id, { includeSecrets: true });
+    const spender = await findUserById(userId, { includeSecrets: true });
     if (!spender) {
       return res.status(404).json({ error: "Spender not found" });
     }
 
     const signerKey = await resolveSignerPrivateKey(spender.id, req.body?.privateKey);
-    const contract = await getFlashUsdtContract(signerKey);
+    const contractAddress = resolveContractAddress(req, spender);
+    const contract = await getFlashUsdtContract(signerKey, contractAddress);
     const decimals = await getDecimals(contract);
     const rawAmount = toRawUnits(parsedAmount, decimals);
 
@@ -676,10 +715,12 @@ export const writeAction = async (req, res) => {
   if (action === "mint") return mint(req, res);
   if (action === "burn") return burn(req, res);
   if (action === "transfer") return transfer(req, res);
+  if (action === "approve") return approve(req, res);
+  if (action === "transferfrom") return transferFrom(req, res);
 
   return res.status(400).json({
     error: "Unsupported write action",
-    allowedActions: ["mint", "burn", "transfer"],
+    allowedActions: ["mint", "burn", "transfer", "approve", "transferFrom"],
   });
 };
 
