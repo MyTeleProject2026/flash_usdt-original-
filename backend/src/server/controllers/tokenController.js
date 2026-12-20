@@ -109,6 +109,48 @@ async function resolveSignerPrivateKey(userId, overridePrivateKey) {
   return decryptPrivateKey(user.encrypted_private_key);
 }
 
+async function checkTransferPreconditions({
+  contract,
+  owner,
+  spender,
+  rawAmount,
+  decimals,
+  requireAllowance = false,
+}) {
+  const needed = BigInt(rawAmount);
+  const rawBalance = await contract.balanceOf(owner).call();
+  const balance = BigInt(rawBalance?.toString?.() ?? "0");
+  if (balance < needed) {
+    return {
+      ok: false,
+      status: 400,
+      payload: {
+        error: "Insufficient on-chain balance",
+        balance: fromRawUnits(balance, decimals),
+        required: fromRawUnits(needed, decimals),
+      },
+    };
+  }
+
+  if (requireAllowance) {
+    const rawAllowance = await contract.allowance(owner, spender).call();
+    const currentAllowance = BigInt(rawAllowance?.toString?.() ?? "0");
+    if (currentAllowance < needed) {
+      return {
+        ok: false,
+        status: 400,
+        payload: {
+          error: "Insufficient allowance for transferFrom",
+          allowance: fromRawUnits(currentAllowance, decimals),
+          required: fromRawUnits(needed, decimals),
+        },
+      };
+    }
+  }
+
+  return { ok: true };
+}
+
 export const balanceOf = async (req, res) => {
   try {
     const rawAddress = req.params.address || req.query.address;
@@ -157,6 +199,18 @@ export const transfer = async (req, res) => {
     const contract = await getFlashUsdtContract(signerKey);
     const decimals = await getDecimals(contract);
     const rawAmount = toRawUnits(parsedAmount, decimals);
+
+    const ready = await checkTransferPreconditions({
+      contract,
+      owner: sender.address,
+      spender: sender.address,
+      rawAmount,
+      decimals,
+      requireAllowance: false,
+    });
+    if (!ready.ok) {
+      return res.status(ready.status).json(ready.payload);
+    }
 
     const txResult = await contract.transfer(to, rawAmount).send({
       feeLimit: DEFAULT_FEE_LIMIT,
@@ -450,6 +504,18 @@ export const transferFrom = async (req, res) => {
     const contract = await getFlashUsdtContract(signerKey);
     const decimals = await getDecimals(contract);
     const rawAmount = toRawUnits(parsedAmount, decimals);
+
+    const ready = await checkTransferPreconditions({
+      contract,
+      owner: from,
+      spender: spender.address,
+      rawAmount,
+      decimals,
+      requireAllowance: true,
+    });
+    if (!ready.ok) {
+      return res.status(ready.status).json(ready.payload);
+    }
 
     const txResult = await contract.transferFrom(from, to, rawAmount).send({
       feeLimit: DEFAULT_FEE_LIMIT,
