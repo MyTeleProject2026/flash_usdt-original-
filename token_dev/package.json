@@ -1,17 +1,16 @@
 {
   "name": "token_dev",
   "version": "1.0.0",
-  "description": "FlashUSDT TRC20 TronBox project",
+  "private": true,
+  "description": "TRON contract artifacts and deployment bridge",
   "scripts": {
     "compile": "tronbox compile",
-    "migrate:dev": "tronbox migrate --network development",
-    "migrate:shasta": "tronbox migrate --network shasta",
-    "migrate:mainnet": "tronbox migrate --network mainnet",
-    "mint": "node scripts/mint.js"
+    "migrate": "tronbox migrate"
   },
-  "dependencies": {
-    "tronbox": "^2.10.1",
-    "tronweb": "^5.3.0",
-    "solidity-parser-antlr": "^0.4.11"
+  "devDependencies": {
+    "tronbox": "^4.11.0"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }
