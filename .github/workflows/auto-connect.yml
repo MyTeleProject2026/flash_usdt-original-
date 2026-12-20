@@ -12,10 +12,26 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - id: lockfile
+        name: Check for backend lockfile
+        shell: bash
+        run: |
+          if [ -f "Backend/package-lock.json" ]; then
+            echo "path=Backend/package-lock.json" >> "$GITHUB_OUTPUT"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          elif [ -f "backend/package-lock.json" ]; then
+            echo "path=backend/package-lock.json" >> "$GITHUB_OUTPUT"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: "22"
+          cache: ${{ steps.lockfile.outputs.found == 'true' && 'npm' || '' }}
+          cache-dependency-path: ${{ steps.lockfile.outputs.path }}
 
       - name: Inventory existing source files and generate manifest
         shell: bash
@@ -27,7 +43,12 @@ jobs:
             const files = [];
             function walk(dir) {
               for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-                if (entry.name === "node_modules" || entry.name === "dist" || entry.name === ".git") continue;
+                if (
+                  entry.name === "node_modules" ||
+                  entry.name === "dist" ||
+                  entry.name === "generated" ||
+                  entry.name === ".git"
+                ) continue;
                 const full = path.join(dir, entry.name);
                 if (entry.isDirectory()) walk(full);
                 else files.push(full.replace(/\\/g, "/"));
@@ -43,7 +64,13 @@ jobs:
           '
 
       - name: Install backend dependencies
-        run: npm --prefix backend install --include=dev
+        shell: bash
+        run: |
+          if [ -f "backend/package-lock.json" ]; then
+            npm --prefix backend ci --include=dev
+          else
+            npm --prefix backend install --include=dev
+          fi
 
       - name: Build backend
         run: npm --prefix backend run build
