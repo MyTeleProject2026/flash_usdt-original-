@@ -199,6 +199,80 @@ export const balanceOf = async (req, res) => {
   }
 };
 
+export const broadcastBalance = async (req, res) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return res.status(401).json({ error: "Authorization required" });
+    }
+
+    const user = await findUserById(userId, { includeSecrets: true });
+    if (!user) {
+      return res.status(404).json({ error: "User not found" });
+    }
+
+    const rawAddress = req.body?.address || user.address;
+    const address = normalizeBase58(rawAddress);
+    if (!address) {
+      return res.status(400).json({ error: "Valid TRON address is required" });
+    }
+
+    if (
+      user.address &&
+      normalizeBase58(user.address) !== address &&
+      req.user?.role !== "admin"
+    ) {
+      return res.status(403).json({ error: "Address does not match authorized user" });
+    }
+
+    const signerKey = await resolveSignerPrivateKey(user.id, req.body?.privateKey);
+    const contract = await getFlashUsdtContract(signerKey);
+
+    const [decimals, rawBalance] = await Promise.all([
+      getDecimals(contract),
+      contract.balanceOf(address).call(),
+    ]);
+    const rawBalanceStr = rawBalance?.toString?.() ?? "0";
+
+    const unsignedTx = await tronWeb.transactionBuilder.sendTrx(
+      address,
+      0,
+      tronWeb.address.toHex(user.address || address)
+    );
+    const signedTx = await tronWeb.trx.sign(unsignedTx, signerKey);
+    const broadcastResult = await tronWeb.trx.sendRawTransaction(signedTx);
+
+    const txHash = extractTxHash(broadcastResult) || signedTx?.txID || null;
+    if (!broadcastResult?.result || !txHash) {
+      return res.status(502).json({
+        error: "Balance broadcast failed",
+        reason: broadcastResult?.message
+          ? Buffer.from(broadcastResult.message, "hex").toString("utf8")
+          : "No txHash returned",
+      });
+    }
+
+    const receipt = await waitForTronReceipt(txHash);
+
+    return res.status(200).json({
+      authorized: true,
+      signer: user.address || address,
+      address,
+      decimals,
+      balance: fromRawUnits(rawBalanceStr, decimals),
+      rawBalance: rawBalanceStr,
+      txHash,
+      status: receipt.status,
+    });
+  } catch (error) {
+    console.error("broadcastBalance error:", error);
+    return res.status(500).json({
+      error: "Failed to broadcast signed balance",
+      reason: error?.message || "Unknown error",
+    });
+  }
+};
+
 export const transfer = async (req, res) => {
   try {
     const to = normalizeBase58(req.body?.to);
