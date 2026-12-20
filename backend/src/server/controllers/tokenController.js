@@ -13,9 +13,12 @@ const POLL_ATTEMPTS = Number(process.env.TRON_RECEIPT_POLL_ATTEMPTS || 15);
 const POLL_INTERVAL_MS = Number(process.env.TRON_RECEIPT_POLL_INTERVAL_MS || 2000);
 
 function parsePositiveAmount(value) {
-  const num = Number(value);
+  if (typeof value === "boolean" || value === null || value === undefined) return null;
+  const raw = String(value).trim();
+  if (!/^\d+(\.\d+)?$/.test(raw)) return null;
+  const num = Number(raw);
   if (!Number.isFinite(num) || num <= 0) return null;
-  return num;
+  return raw;
 }
 
 function normalizeBase58(address) {
@@ -35,7 +38,10 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function waitForTronReceipt(txHash, { attempts = POLL_ATTEMPTS, intervalMs = POLL_INTERVAL_MS } = {}) {
+async function waitForTronReceipt(
+  txHash,
+  { attempts = POLL_ATTEMPTS, intervalMs = POLL_INTERVAL_MS } = {}
+) {
   if (!txHash) {
     return { status: "failed", info: null, reason: "Missing transaction hash" };
   }
@@ -54,7 +60,6 @@ async function waitForTronReceipt(txHash, { attempts = POLL_ATTEMPTS, intervalMs
         return { status: "failed", info, reason: message || resultCode };
       }
     } catch (err) {
-      // Transient RPC/indexing lag during initial propagation; keep polling until timeout.
       if (i === attempts - 1) {
         console.warn(`Receipt poll error for ${txHash}:`, err?.message || err);
       }
@@ -70,25 +75,33 @@ async function waitForTronReceipt(txHash, { attempts = POLL_ATTEMPTS, intervalMs
 
 async function getDecimals(contract) {
   const raw = await contract.decimals().call();
-  return Number(raw?.toString?.() ?? raw ?? 6);
+  const parsed = Number(raw?.toString?.() ?? raw ?? 6);
+  return Number.isInteger(parsed) && parsed >= 0 && parsed <= 18 ? parsed : 6;
 }
 
-function toRawUnits(amount, decimals) {
-  const [whole, fraction = ""] = String(amount).split(".");
+function toRawUnits(amountStr, decimals) {
+  const [whole = "0", fraction = ""] = String(amountStr).split(".");
+  const cleanWhole = whole.replace(/^0+(?=\d)/, "") || "0";
   const padded = (fraction + "0".repeat(decimals)).slice(0, decimals);
-  return BigInt(`${whole}${padded}`).toString();
+  return BigInt(`${cleanWhole}${padded}`).toString();
 }
 
 function fromRawUnits(rawValue, decimals) {
   const big = BigInt(rawValue?.toString?.() ?? "0");
   const divisor = 10n ** BigInt(decimals);
   const whole = big / divisor;
-  const rem = (big % divisor).toString().padStart(decimals, "0").replace(/0+$/, "");
+  const rem = (big % divisor)
+    .toString()
+    .padStart(decimals, "0")
+    .replace(/0+$/, "");
   return rem ? `${whole}.${rem}` : whole.toString();
 }
 
 async function resolveSignerPrivateKey(userId, overridePrivateKey) {
-  if (overridePrivateKey) return String(overridePrivateKey).trim();
+  const trimmedOverride =
+    typeof overridePrivateKey === "string" ? overridePrivateKey.trim() : "";
+  if (trimmedOverride) return trimmedOverride;
+
   const user = await findUserById(userId, { includeSecrets: true });
   if (!user?.encrypted_private_key) {
     throw new Error("User signing key not available");
@@ -127,7 +140,9 @@ export async function transfer(req, res) {
     const to = normalizeBase58(req.body?.to);
     const parsedAmount = parsePositiveAmount(req.body?.amount);
     if (!to || !parsedAmount) {
-      return res.status(400).json({ error: "Valid to address and positive amount are required" });
+      return res
+        .status(400)
+        .json({ error: "Valid to address and positive amount are required" });
     }
 
     const sender = await findUserById(req.user.id, { includeSecrets: true });
@@ -190,10 +205,12 @@ export async function mint(req, res) {
     const to = normalizeBase58(req.body?.to);
     const parsedAmount = parsePositiveAmount(req.body?.amount);
     if (!to || !parsedAmount) {
-      return res.status(400).json({ error: "Valid to address and positive amount are required" });
+      return res
+        .status(400)
+        .json({ error: "Valid to address and positive amount are required" });
     }
 
-    const minterKey = process.env.TRON_PRIVATE_KEY;
+    const minterKey = process.env.TRON_PRIVATE_KEY?.trim();
     if (!minterKey) {
       return res.status(500).json({ error: "Missing TRON_PRIVATE_KEY for minting" });
     }
@@ -296,7 +313,9 @@ export async function allowance(req, res) {
     const owner = normalizeBase58(req.query?.owner);
     const spender = normalizeBase58(req.query?.spender);
     if (!owner || !spender) {
-      return res.status(400).json({ error: "Valid owner and spender addresses are required" });
+      return res
+        .status(400)
+        .json({ error: "Valid owner and spender addresses are required" });
     }
 
     const contract = await getFlashUsdtContract();
@@ -321,7 +340,9 @@ export async function approve(req, res) {
     const spender = normalizeBase58(req.body?.spender);
     const parsedAmount = parsePositiveAmount(req.body?.amount);
     if (!spender || !parsedAmount) {
-      return res.status(400).json({ error: "Valid spender address and positive amount are required" });
+      return res
+        .status(400)
+        .json({ error: "Valid spender address and positive amount are required" });
     }
 
     const sender = await findUserById(req.user.id, { includeSecrets: true });
@@ -378,7 +399,9 @@ export async function transferFrom(req, res) {
     const to = normalizeBase58(req.body?.to);
     const parsedAmount = parsePositiveAmount(req.body?.amount);
     if (!from || !to || !parsedAmount) {
-      return res.status(400).json({ error: "Valid from, to addresses and positive amount are required" });
+      return res
+        .status(400)
+        .json({ error: "Valid from, to addresses and positive amount are required" });
     }
 
     const spender = await findUserById(req.user.id, { includeSecrets: true });
@@ -398,7 +421,10 @@ export async function transferFrom(req, res) {
     const txHash = extractTxHash(txResult);
     const receipt = await waitForTronReceipt(txHash);
 
-    const [fromUser, toUser] = await Promise.all([findUserByAddress(from), findUserByAddress(to)]);
+    const [fromUser, toUser] = await Promise.all([
+      findUserByAddress(from),
+      findUserByAddress(to),
+    ]);
     await withTransaction(async (client) => {
       if (fromUser) {
         await client.query(
