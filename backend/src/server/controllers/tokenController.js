@@ -177,6 +177,9 @@ export const balanceOf = async (req, res) => {
     if (!address) {
       return res.status(400).json({ error: "Valid TRON address is required" });
     }
+    const contractAddress = req.query?.contractAddress || req.body?.contractAddress;
+    const contract = await getFlashUsdtContract(null, contractAddress);
+    
 
     const contract = await getFlashUsdtContract();
     const [decimals, rawBalance] = await Promise.all([
