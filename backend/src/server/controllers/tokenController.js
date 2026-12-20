@@ -16,8 +16,13 @@ function parsePositiveAmount(value) {
   if (typeof value === "boolean" || value === null || value === undefined) return null;
   const raw = String(value).trim();
   if (!/^\d+(\.\d+)?$/.test(raw)) return null;
-  const num = Number(raw);
-  if (!Number.isFinite(num) || num <= 0) return null;
+  const [whole = "0", fraction = ""] = raw.split(".");
+  try {
+    const big = BigInt(`${whole}${fraction}`);
+    if (big <= 0n) return null;
+  } catch {
+    return null;
+  }
   return raw;
 }
 
