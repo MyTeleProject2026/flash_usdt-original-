@@ -1,10 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { TronWeb } from "tronweb";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirnameResolved = path.dirname(__filename);
+const __dirnameResolved =
+  typeof __dirname === "string" && __dirname ? __dirname : process.cwd();
 
 const DEFAULT_FULL_HOST =
   process.env.TRON_FULL_HOST?.trim() ||
