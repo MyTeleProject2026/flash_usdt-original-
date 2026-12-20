@@ -669,5 +669,27 @@ export const transferFrom = async (req, res) => {
     });
   }
 };
+  } catch (error) {
+    console.error("transferFrom error:", error);
+    return res.status(500).json({
+      error: "transferFrom failed",
+      reason: error?.message || "Unknown error",
+    });
+  }
+};
+// <-- PASTE writeAction RIGHT HERE
+
+export const writeAction = async (req, res) => {
+  const action = String(req.body?.action || "").trim().toLowerCase();
+
+  if (action === "mint") return mint(req, res);
+  if (action === "burn") return burn(req, res);
+  if (action === "transfer") return transfer(req, res);
+
+  return res.status(400).json({
+    error: "Unsupported write action",
+    allowedActions: ["mint", "burn", "transfer"],
+  });
+};
 
 export { tronWeb };
