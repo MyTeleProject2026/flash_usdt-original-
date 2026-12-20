@@ -15,12 +15,26 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - id: lockfile
+        name: Check for backend lockfile
+        shell: bash
+        run: |
+          if [ -f "Backend/package-lock.json" ]; then
+            echo "path=Backend/package-lock.json" >> "$GITHUB_OUTPUT"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          elif [ -f "backend/package-lock.json" ]; then
+            echo "path=backend/package-lock.json" >> "$GITHUB_OUTPUT"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "npm"
-          cache-dependency-path: backend/package-lock.json
+          cache: ${{ steps.lockfile.outputs.found == 'true' && 'npm' || '' }}
+          cache-dependency-path: ${{ steps.lockfile.outputs.path }}
 
       - name: Install dependencies
         run: npm ci
