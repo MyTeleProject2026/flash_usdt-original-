@@ -105,3 +105,19 @@ export async function getFlashUsdtContract(signerPrivateKey, contractAddress) {
 
   return client.contract(abi, address);
 }
+
+export function normalizeBigInt(value) {
+  if (typeof value === "bigint") return value.toString();
+  if (Array.isArray(value)) return value.map(normalizeBigInt);
+  if (value && typeof value === "object") {
+    if (typeof value.toString === "function" && value.constructor?.name === "BigNumber") {
+      return value.toString();
+    }
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = normalizeBigInt(v);
+    }
+    return out;
+  }
+  return value;
+}
