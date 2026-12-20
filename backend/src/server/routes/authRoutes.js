@@ -11,7 +11,6 @@ const router = express.Router();
 router.post("/register", authController.register);
 router.post("/login", authController.login);
 
-// Account + token config and optional on-chain grant
 router.post("/token-config", requireAuth, configureAccountToken);
 router.post("/grant-minter", requireAuth, grantAccountOnChainPermission);
 
