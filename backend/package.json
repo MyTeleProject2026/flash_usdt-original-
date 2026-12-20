@@ -1,12 +1,12 @@
 {
   "name": "server",
   "version": "1.0.0",
-  "description": "FlashUSDT TRON Express/PostgreSQL backend",
+  "description": "FlashUSDT TRON Express/Neon PostgreSQL backend",
   "main": "dist/server/server.js",
   "scripts": {
     "start": "node dist/server/server.js",
-    "dev": "nodemon src/server/server.js",
-    "build": "babel src --out-dir dist && node -e \"require('fs').writeFileSync('dist/package.json', JSON.stringify({ type: 'commonjs' }))\"",
+    "dev": "nodemon --exec babel-node src/server/server.js",
+    "build": "babel src --out-dir dist && node -e \"const fs=require('fs');fs.mkdirSync('dist',{recursive:true});fs.writeFileSync('dist/package.json',JSON.stringify({type:'commonjs'}));\"",
     "postbuild": "node -e \"const fs=require('fs'),p='dist/server/utils/FlashUSDT.js';if(fs.existsSync(p)){let c=fs.readFileSync(p,'utf8');if(!c.includes('__tronwebMod')){c=c.replace(/^(?:[\\\"']use strict[\\\"'];\\s*\\n)?/,m=>(m||'')+'const __tronwebMod=require(\\\"tronweb\\\");const TronWeb=__tronwebMod?.TronWeb||__tronwebMod?.default||__tronwebMod;\\n');c=c.replace(/var _tronweb = _interopRequireDefault\\(require\\([\\\"']tronweb[\\\"']\\)\\);\\s*\\n?/g,'').replace(/_tronweb\\[[\\\"']default[\\\"']\\]/g,'TronWeb');fs.writeFileSync(p,c,'utf8');}}\" && node --check dist/server/server.js && node --check dist/server/controllers/tokenController.js"
   },
   "dependencies": {
@@ -22,6 +22,7 @@
   "devDependencies": {
     "@babel/cli": "^7.25.0",
     "@babel/core": "^7.25.0",
+    "@babel/node": "^7.25.0",
     "@babel/preset-env": "^7.25.0",
     "nodemon": "^3.1.4"
   },
