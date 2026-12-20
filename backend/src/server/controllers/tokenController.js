@@ -181,7 +181,6 @@ export const balanceOf = async (req, res) => {
     const contract = await getFlashUsdtContract(null, contractAddress);
     
 
-    const contract = await getFlashUsdtContract();
     const [decimals, rawBalance] = await Promise.all([
       getDecimals(contract),
       contract.balanceOf(address).call(),
