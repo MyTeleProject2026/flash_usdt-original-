@@ -203,7 +203,7 @@ export const transfer = async (req, res) => {
   try {
     const to = normalizeBase58(req.body?.to);
     const rawAmount = parsePositiveAmount(req.body?.amount);
-    if (!to || !rawAmount) {
+    if (!to || ! parsedAmount) {
       return res
         .status(400)
         .json({ error: "Valid to address and positive amount are required" });
@@ -287,7 +287,7 @@ export const transfer = async (req, res) => {
 export const mint = async (req, res) => {
   try {
     const to = normalizeBase58(req.body?.to);
-    const parsedAmount = parsePositiveAmount(req.body?.amount);
+    const rawAmount = parsePositiveAmount(req.body?.amount);
     if (!to || !parsedAmount) {
       return res
         .status(400)
@@ -319,7 +319,7 @@ export const mint = async (req, res) => {
         userId: targetUser.id,
         transactionType: "mint",
         address: to,
-        amount: parsedAmount,
+        amount: rawAmount,
         txHash,
         status: receipt.status,
       });
@@ -338,7 +338,7 @@ export const mint = async (req, res) => {
       txHash,
       status: receipt.status,
       to,
-      amount: parsedAmount,
+      amount: rawAmount,
     });
   } catch (error) {
     console.error("mint error:", error);
@@ -351,7 +351,7 @@ export const mint = async (req, res) => {
 
 export const burn = async (req, res) => {
   try {
-    const parsedAmount = parsePositiveAmount(req.body?.amount);
+    const rawAmount = parsePositiveAmount(req.body?.amount);
     if (!parsedAmount) {
       return res.status(400).json({ error: "Positive amount is required" });
     }
@@ -380,7 +380,7 @@ export const burn = async (req, res) => {
       userId: sender.id,
       transactionType: "burn",
       address: sender.address,
-      amount: parsedAmount,
+      amount: rawAmount,
       txHash,
       status: receipt.status,
     });
@@ -398,7 +398,7 @@ export const burn = async (req, res) => {
       txHash,
       status: receipt.status,
       from: sender.address,
-      amount: parsedAmount,
+      amount: rawAmount,
     });
   } catch (error) {
     console.error("burn error:", error);
@@ -439,10 +439,12 @@ export const allowance = async (req, res) => {
   }
 };
 
+
+
 export const approve = async (req, res) => {
   try {
     const spender = normalizeBase58(req.body?.spender);
-    const parsedAmount = parsePositiveAmount(req.body?.amount);
+    const rawAmount = parsePositiveAmount(req.body?.amount);
     if (!spender || !parsedAmount) {
       return res
         .status(400)
@@ -492,7 +494,7 @@ export const approve = async (req, res) => {
       status: receipt.status,
       owner: sender.address,
       spender,
-      amount: parsedAmount,
+      amount: rawAmount,
     });
   } catch (error) {
     console.error("approve error:", error);
@@ -507,7 +509,7 @@ export const transferFrom = async (req, res) => {
   try {
     const from = normalizeBase58(req.body?.from);
     const to = normalizeBase58(req.body?.to);
-    const parsedAmount = parsePositiveAmount(req.body?.amount);
+    const rawAmount = parsePositiveAmount(req.body?.amount);
     if (!from || !to || !parsedAmount) {
       return res
         .status(400)
