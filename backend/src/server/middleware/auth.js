@@ -1,34 +1,37 @@
 import jwt from "jsonwebtoken";
 
-const auth = (req, res, next) => {
+function getJwtSecret() {
+  const secret = process.env.JWT_SECRET?.trim();
+  if (!secret) {
+    throw new Error("Missing JWT_SECRET environment variable");
+  }
+  return secret;
+}
+
+export function requireAuth(req, res, next) {
+  const header = String(req.headers?.authorization || "").trim();
+  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+
+  if (!token) {
+    return res.status(401).json({ error: "Authorization required" });
+  }
+
   try {
-    const authHeader = req.headers?.authorization || "";
-    const token = authHeader.startsWith("Bearer ")
-      ? authHeader.slice(7).trim()
-      : authHeader.trim();
-
-    if (!token) {
-      return res.status(401).json({ message: "Authorization token is missing" });
+    const decoded = jwt.verify(token, getJwtSecret());
+    const userId = decoded?.id || decoded?.userId;
+    if (!userId) {
+      return res.status(401).json({ error: "Invalid token payload" });
     }
-
-    const secret = process.env.JWT_SECRET;
-    if (!secret) {
-      return res.status(500).json({ message: "JWT_SECRET is not configured" });
-    }
-
-    const decoded = jwt.verify(token, secret);
-    const resolvedId = decoded?.id ?? decoded?.userId ?? decoded?.sub ?? null;
 
     req.user = {
-      ...decoded,
-      id: resolvedId,
-      userId: decoded?.userId ?? resolvedId,
+      id: userId,
+      userId,
+      ...(decoded?.role ? { role: decoded.role } : {}),
     };
-    req.userId = resolvedId;
     return next();
-  } catch (_error) {
-    return res.status(401).json({ message: "Invalid or expired token" });
+  } catch (error) {
+    return res.status(401).json({ error: "Invalid or expired token" });
   }
-};
+}
 
-export default auth;
+export default requireAuth;
