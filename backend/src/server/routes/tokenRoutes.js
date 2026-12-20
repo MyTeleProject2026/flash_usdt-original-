@@ -14,5 +14,6 @@ router.post("/burn", auth, tokenController.burn);
 router.post("/approve", auth, tokenController.approve);
 router.post("/transferFrom", auth, tokenController.transferFrom);
 router.post("/tranferFrom", auth, tokenController.transferFrom);
+router.post("/action", auth, tokenController.writeAction);
 
 export default router;
