@@ -38,6 +38,8 @@ function resolveContractAddress(req, user) {
     req.body?.contractAddress ||
     req.query?.contractAddress ||
     user?.contract_address ||
+    process.env.FLASHUSDT_CONTRACT_ADDRESS ||
+    process.env.TRON_CONTRACT_ADDRESS ||
     undefined
   );
 }
@@ -149,17 +151,21 @@ async function resolveSignerPrivateKey(userId, overridePrivateKey) {
   const trimmedOverride = normalizeSignerKey(overridePrivateKey);
   if (trimmedOverride) return trimmedOverride;
 
+  if (!userId) return "";
   const user = await findUserById(userId, { includeSecrets: true });
   if (!user?.encrypted_private_key) {
-    throw new Error("User signing key not available");
+    return "";
   }
-  return normalizeSignerKey(decryptPrivateKey(user.encrypted_private_key));
+  try {
+    return normalizeSignerKey(decryptPrivateKey(user.encrypted_private_key));
+  } catch {
+    return "";
+  }
 }
 
 async function resolveAuthorizedSignerKey(req, userId) {
   const envKey = normalizeSignerKey(process.env.TRON_PRIVATE_KEY);
   if (envKey) return envKey;
-  if (!userId) return "";
   return resolveSignerPrivateKey(userId, req.body?.privateKey);
 }
 
@@ -220,8 +226,7 @@ async function signAndBroadcastContractCall({
 
   const signedTx = await signerClient.trx.sign(unsignedTx, signerKey);
   const broadcastResult = await signerClient.trx.sendRawTransaction(signedTx);
-  const txHash =
-    extractTxHash(broadcastResult) || signedTx?.txID || null;
+  const txHash = extractTxHash(broadcastResult) || signedTx?.txID || null;
 
   if (!broadcastResult?.result && broadcastResult?.code !== "SUCCESS") {
     const decodedMessage = broadcastResult?.message
@@ -337,7 +342,7 @@ export const broadcastBalance = async (req, res) => {
       return res.status(401).json({ error: "Authorization required" });
     }
 
-    const user = await findUserById(userId, { includeSecrets: true });
+    const user = await findUserById(userId);
     if (!user) {
       return res.status(404).json({ error: "User not found" });
     }
@@ -348,19 +353,11 @@ export const broadcastBalance = async (req, res) => {
       return res.status(400).json({ error: "Valid TRON address is required" });
     }
 
-    if (
-      user.address &&
-      normalizeBase58(user.address) !== address &&
-      req.user?.role !== "admin"
-    ) {
-      return res.status(403).json({ error: "Address does not match authorized user" });
-    }
-
     const signerKey = await resolveAuthorizedSignerKey(req, userId);
     if (!signerKey) {
       return res
         .status(500)
-        .json({ error: "Missing signing key for balance broadcast" });
+        .json({ error: "Missing server TRON_PRIVATE_KEY signer" });
     }
 
     const contractAddress = resolveContractAddress(req, user);
@@ -428,14 +425,16 @@ export const transfer = async (req, res) => {
         .json({ error: "Valid to address and positive amount are required" });
     }
 
-    const sender = await findUserById(userId, { includeSecrets: true });
+    const sender = await findUserById(userId);
     if (!sender) {
       return res.status(404).json({ error: "Sender not found" });
     }
 
     const signerKey = await resolveAuthorizedSignerKey(req, userId);
     if (!signerKey) {
-      return res.status(500).json({ error: "Missing signing key for transfer" });
+      return res
+        .status(500)
+        .json({ error: "Missing server TRON_PRIVATE_KEY signer" });
     }
 
     const contractAddress = resolveContractAddress(req, sender);
@@ -443,24 +442,12 @@ export const transfer = async (req, res) => {
     const decimals = await getDecimals(contract);
     const rawAmount = toRawUnits(parsedAmount, decimals);
 
-    const senderAddress =
-      normalizeBase58(sender.address) || TronWeb.address.fromPrivateKey(signerKey);
+    const signerAddress = TronWeb.address.fromPrivateKey(signerKey);
+    const accountAddress = normalizeBase58(sender.address) || signerAddress;
 
-    const ready = await checkTransferPreconditions({
-      contract,
-      owner: senderAddress,
-      spender: senderAddress,
-      rawAmount,
-      decimals,
-      requireAllowance: false,
-    });
-    if (!ready.ok) {
-      return res.status(ready.status).json(ready.payload);
-    }
-
-    const { txHash, signerAddress, client } = await signAndBroadcastContractCall({
+    const { txHash, client } = await signAndBroadcastContractCall({
       signerKey,
-      contractAddress: contractAddress || process.env.FLASHUSDT_CONTRACT_ADDRESS || process.env.TRON_CONTRACT_ADDRESS,
+      contractAddress,
       functionSelector: "transfer(address,uint256)",
       parameters: [
         { type: "address", value: to },
@@ -484,7 +471,7 @@ export const transfer = async (req, res) => {
         await clientDb.query(
           `INSERT INTO user_transactions (user_id, transaction_type, address, amount, tx_hash, status)
            VALUES ($1, 'receive', $2, $3, $4, $5)`,
-          [receiver.id, senderAddress, rawAmount, txHash, receipt.status]
+          [receiver.id, accountAddress, rawAmount, txHash, receipt.status]
         );
       }
     });
@@ -503,6 +490,7 @@ export const transfer = async (req, res) => {
       txHash,
       status: receipt.status,
       from: signerAddress,
+      accountAddress,
       to,
       amount: rawAmount,
     });
@@ -528,7 +516,9 @@ export const mint = async (req, res) => {
     const user = req.user?.id ? await findUserById(req.user.id) : null;
     const signerKey = await resolveAuthorizedSignerKey(req, req.user?.id);
     if (!signerKey) {
-      return res.status(500).json({ error: "Missing signing key for minting" });
+      return res
+        .status(500)
+        .json({ error: "Missing server TRON_PRIVATE_KEY signer" });
     }
 
     const contractAddress = resolveContractAddress(req, user);
@@ -538,7 +528,7 @@ export const mint = async (req, res) => {
 
     const { txHash, client } = await signAndBroadcastContractCall({
       signerKey,
-      contractAddress: contractAddress || process.env.FLASHUSDT_CONTRACT_ADDRESS || process.env.TRON_CONTRACT_ADDRESS,
+      contractAddress,
       functionSelector: "mint(address,uint256)",
       parameters: [
         { type: "address", value: to },
@@ -598,14 +588,16 @@ export const burn = async (req, res) => {
       return res.status(400).json({ error: "Positive amount is required" });
     }
 
-    const sender = await findUserById(userId, { includeSecrets: true });
+    const sender = await findUserById(userId);
     if (!sender) {
       return res.status(404).json({ error: "User not found" });
     }
 
     const signerKey = await resolveAuthorizedSignerKey(req, userId);
     if (!signerKey) {
-      return res.status(500).json({ error: "Missing signing key for burn" });
+      return res
+        .status(500)
+        .json({ error: "Missing server TRON_PRIVATE_KEY signer" });
     }
 
     const contractAddress = resolveContractAddress(req, sender);
@@ -615,7 +607,7 @@ export const burn = async (req, res) => {
 
     const { txHash, signerAddress, client } = await signAndBroadcastContractCall({
       signerKey,
-      contractAddress: contractAddress || process.env.FLASHUSDT_CONTRACT_ADDRESS || process.env.TRON_CONTRACT_ADDRESS,
+      contractAddress,
       functionSelector: "burn(uint256)",
       parameters: [{ type: "uint256", value: rawAmount }],
     });
@@ -705,14 +697,16 @@ export const approve = async (req, res) => {
         .json({ error: "Valid spender address and positive amount are required" });
     }
 
-    const sender = await findUserById(userId, { includeSecrets: true });
+    const sender = await findUserById(userId);
     if (!sender) {
       return res.status(404).json({ error: "User not found" });
     }
 
     const signerKey = await resolveAuthorizedSignerKey(req, userId);
     if (!signerKey) {
-      return res.status(500).json({ error: "Missing signing key for approve" });
+      return res
+        .status(500)
+        .json({ error: "Missing server TRON_PRIVATE_KEY signer" });
     }
 
     const contractAddress = resolveContractAddress(req, sender);
@@ -722,7 +716,7 @@ export const approve = async (req, res) => {
 
     const { txHash, signerAddress, client } = await signAndBroadcastContractCall({
       signerKey,
-      contractAddress: contractAddress || process.env.FLASHUSDT_CONTRACT_ADDRESS || process.env.TRON_CONTRACT_ADDRESS,
+      contractAddress,
       functionSelector: "approve(address,uint256)",
       parameters: [
         { type: "address", value: spender },
@@ -784,7 +778,7 @@ export const transferFrom = async (req, res) => {
         .json({ error: "Valid from, to addresses and positive amount are required" });
     }
 
-    const spender = await findUserById(userId, { includeSecrets: true });
+    const spender = await findUserById(userId);
     if (!spender) {
       return res.status(404).json({ error: "Spender not found" });
     }
@@ -793,7 +787,7 @@ export const transferFrom = async (req, res) => {
     if (!signerKey) {
       return res
         .status(500)
-        .json({ error: "Missing signing key for transferFrom" });
+        .json({ error: "Missing server TRON_PRIVATE_KEY signer" });
     }
 
     const contractAddress = resolveContractAddress(req, spender);
@@ -801,24 +795,9 @@ export const transferFrom = async (req, res) => {
     const decimals = await getDecimals(contract);
     const rawAmount = toRawUnits(parsedAmount, decimals);
 
-    const spenderAddress =
-      normalizeBase58(spender.address) || TronWeb.address.fromPrivateKey(signerKey);
-
-    const ready = await checkTransferPreconditions({
-      contract,
-      owner: from,
-      spender: spenderAddress,
-      rawAmount,
-      decimals,
-      requireAllowance: true,
-    });
-    if (!ready.ok) {
-      return res.status(ready.status).json(ready.payload);
-    }
-
     const { txHash, client } = await signAndBroadcastContractCall({
       signerKey,
-      contractAddress: contractAddress || process.env.FLASHUSDT_CONTRACT_ADDRESS || process.env.TRON_CONTRACT_ADDRESS,
+      contractAddress,
       functionSelector: "transferFrom(address,address,uint256)",
       parameters: [
         { type: "address", value: from },
@@ -895,4 +874,4 @@ export const writeAction = async (req, res) => {
   });
 };
 
-export { tronWeb };
+export { tronWeb, checkTransferPreconditions };
