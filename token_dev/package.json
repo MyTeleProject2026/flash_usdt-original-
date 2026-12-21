@@ -1,16 +1,5 @@
 {
-  "name": "flashusdt-token-dev",
-  "version": "1.0.0",
-  "private": true,
-  "scripts": {
-    "compile": "tronbox compile",
-    "migrate": "tronbox migrate",
-    "migrate:shasta": "tronbox migrate --network shasta",
-    "migrate:mainnet": "tronbox migrate --network mainnet",
-    "test": "tronbox test"
-  },
-  "dependencies": {},
-  "devDependencies": {
-    "tronbox": "^4.5.1"
+  "dependencies": {
+    "solidity-parser-antlr": "^0.4.11"
   }
 }
