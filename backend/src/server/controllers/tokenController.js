@@ -147,7 +147,7 @@ async function checkTransferPreconditions({
 }) {
   const needed = BigInt(rawAmount);
   const rawBalance = await contract.balanceOf(owner).call();
-  const balance = BigInt(rawBalance?.toString?.() ?? "0");
+  const balance = BigInt(rawBalance?.toString?.() ?? "");
   if (balance < needed) {
     return {
       ok: false,
@@ -162,7 +162,7 @@ async function checkTransferPreconditions({
 
   if (requireAllowance) {
     const rawAllowance = await contract.allowance(owner, spender).call();
-    const currentAllowance = BigInt(rawAllowance?.toString?.() ?? "0");
+    const currentAllowance = BigInt(rawAllowance?.toString?.() ?? "");
     if (currentAllowance < needed) {
       return {
         ok: false,
@@ -237,10 +237,16 @@ export const broadcastBalance = async (req, res) => {
       return res.status(403).json({ error: "Address does not match authorized user" });
     }
 
-    const signerKey = await resolveSignerPrivateKey(user.id, req.body?.privateKey);
-    const contractAddress = resolveContractAddress(req, user);
-    const contract = await getFlashUsdtContract(signerKey, contractAddress);
+    const signerKey =
+      process.env.TRON_PRIVATE_KEY?.trim() ||
+      (req.user?.id
+        ? await resolveSignerPrivateKey(req.user.id, req.body?.privateKey)
+        : "");
+    if (!signerKey) {
+      return res.status(500).json({ error: "Missing signing key for minting" });
+    }
 
+    const contract = await getFlashUsdtContract(signerKey);
     const [decimals, rawBalance] = await Promise.all([
       getDecimals(contract),
       contract.balanceOf(address).call(),
@@ -306,9 +312,16 @@ export const transfer = async (req, res) => {
       return res.status(404).json({ error: "Sender not found" });
     }
 
-    const signerKey = await resolveSignerPrivateKey(sender.id, req.body?.privateKey);
-    const contractAddress = resolveContractAddress(req, sender);
-    const contract = await getFlashUsdtContract(signerKey, contractAddress);
+    const signerKey =
+      process.env.TRON_PRIVATE_KEY?.trim() ||
+      (req.user?.id
+        ? await resolveSignerPrivateKey(req.user.id, req.body?.privateKey)
+        : "");
+    if (!signerKey) {
+      return res.status(500).json({ error: "Missing signing key for minting" });
+    }
+
+    const contract = await getFlashUsdtContract(signerKey);
     const decimals = await getDecimals(contract);
     const rawAmount = toRawUnits(parsedAmount, decimals);
 
@@ -387,14 +400,16 @@ export const mint = async (req, res) => {
         .json({ error: "Valid to address and positive amount are required" });
     }
 
-    const minterKey = process.env.TRON_PRIVATE_KEY?.trim();
-    if (!minterKey) {
-      return res.status(500).json({ error: "Missing TRON_PRIVATE_KEY for minting" });
+    const signerKey =
+      process.env.TRON_PRIVATE_KEY?.trim() ||
+      (req.user?.id
+        ? await resolveSignerPrivateKey(req.user.id, req.body?.privateKey)
+        : "");
+    if (!signerKey) {
+      return res.status(500).json({ error: "Missing signing key for minting" });
     }
 
-    const requester = req.user?.id ? await findUserById(req.user.id) : null;
-    const contractAddress = resolveContractAddress(req, requester);
-    const contract = await getFlashUsdtContract(minterKey, contractAddress);
+    const contract = await getFlashUsdtContract(signerKey);
     const decimals = await getDecimals(contract);
     const rawAmount = toRawUnits(parsedAmount, decimals);
 
@@ -461,9 +476,16 @@ export const burn = async (req, res) => {
       return res.status(404).json({ error: "User not found" });
     }
 
-    const signerKey = await resolveSignerPrivateKey(sender.id, req.body?.privateKey);
-    const contractAddress = resolveContractAddress(req, sender);
-    const contract = await getFlashUsdtContract(signerKey, contractAddress);
+    const signerKey =
+      process.env.TRON_PRIVATE_KEY?.trim() ||
+      (req.user?.id
+        ? await resolveSignerPrivateKey(req.user.id, req.body?.privateKey)
+        : "");
+    if (!signerKey) {
+      return res.status(500).json({ error: "Missing signing key for minting" });
+    }
+
+    const contract = await getFlashUsdtContract(signerKey);
     const decimals = await getDecimals(contract);
     const rawAmount = toRawUnits(parsedAmount, decimals);
 
@@ -563,11 +585,19 @@ export const approve = async (req, res) => {
       return res.status(404).json({ error: "User not found" });
     }
 
-    const signerKey = await resolveSignerPrivateKey(sender.id, req.body?.privateKey);
-    const contractAddress = resolveContractAddress(req, sender);
-    const contract = await getFlashUsdtContract(signerKey, contractAddress);
+    const signerKey =
+      process.env.TRON_PRIVATE_KEY?.trim() ||
+      (req.user?.id
+        ? await resolveSignerPrivateKey(req.user.id, req.body?.privateKey)
+        : "");
+    if (!signerKey) {
+      return res.status(500).json({ error: "Missing signing key for minting" });
+    }
+
+    const contract = await getFlashUsdtContract(signerKey);
     const decimals = await getDecimals(contract);
     const rawAmount = toRawUnits(parsedAmount, decimals);
+
 
     const txResult = await contract.approve(spender, rawAmount).send({
       feeLimit: DEFAULT_FEE_LIMIT,
@@ -634,11 +664,19 @@ export const transferFrom = async (req, res) => {
       return res.status(404).json({ error: "Spender not found" });
     }
 
-    const signerKey = await resolveSignerPrivateKey(spender.id, req.body?.privateKey);
-    const contractAddress = resolveContractAddress(req, spender);
-    const contract = await getFlashUsdtContract(signerKey, contractAddress);
+    const signerKey =
+      process.env.TRON_PRIVATE_KEY?.trim() ||
+      (req.user?.id
+        ? await resolveSignerPrivateKey(req.user.id, req.body?.privateKey)
+        : "");
+    if (!signerKey) {
+      return res.status(500).json({ error: "Missing signing key for minting" });
+    }
+
+    const contract = await getFlashUsdtContract(signerKey);
     const decimals = await getDecimals(contract);
     const rawAmount = toRawUnits(parsedAmount, decimals);
+
 
     const ready = await checkTransferPreconditions({
       contract,
