@@ -442,10 +442,10 @@ export const transfer = async (req, res) => {
     const decimals = await getDecimals(contract);
     const rawAmount = toRawUnits(parsedAmount, decimals);
 
-    const signerAddress = TronWeb.address.fromPrivateKey(signerKey);
-    const accountAddress = normalizeBase58(sender.address) || signerAddress;
+    const fallbackSignerAddress = TronWeb.address.fromPrivateKey(signerKey);
+    const accountAddress = normalizeBase58(sender.address) || fallbackSignerAddress;
 
-    const { txHash, client } = await signAndBroadcastContractCall({
+    const { txHash, signerAddress, client } = await signAndBroadcastContractCall({
       signerKey,
       contractAddress,
       functionSelector: "transfer(address,uint256)",
