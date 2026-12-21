@@ -1,3 +1,4 @@
+// backend/src/server/controllers/tokenController.js
 import { TronWeb } from "tronweb";
 import {
   findUserByAddress,
@@ -158,7 +159,8 @@ async function resolveSignerPrivateKey(userId, overridePrivateKey) {
   }
   try {
     return normalizeSignerKey(decryptPrivateKey(user.encrypted_private_key));
-  } catch {
+  } catch (err) {
+    console.warn(`Failed to decrypt private key for user ${userId}:`, err?.message || err);
     return "";
   }
 }
@@ -225,6 +227,11 @@ async function signAndBroadcastContractCall({
   }
 
   const signedTx = await signerClient.trx.sign(unsignedTx, signerKey);
+  const sigCount = Array.isArray(signedTx?.signature) ? signedTx.signature.length : 0;
+  if (sigCount === 0) {
+    throw new Error("Transaction signing produced no signature");
+  }
+
   const broadcastResult = await signerClient.trx.sendRawTransaction(signedTx);
   const txHash = extractTxHash(broadcastResult) || signedTx?.txID || null;
 
@@ -233,6 +240,15 @@ async function signAndBroadcastContractCall({
       ? Buffer.from(broadcastResult.message, "hex").toString("utf8") ||
         broadcastResult.message
       : "Broadcast rejected";
+    console.warn("TRON broadcast rejected", {
+      signerAddress,
+      contractAddress: normalizedContract,
+      functionSelector,
+      sigCount,
+      txID: signedTx?.txID,
+      code: broadcastResult?.code,
+      decodedMessage,
+    });
     const err = new Error(
       `${decodedMessage}${broadcastResult?.code ? ` (${broadcastResult.code})` : ""}`
     );
@@ -859,6 +875,104 @@ export const transferFrom = async (req, res) => {
   }
 };
 
+export const withdraw = async (req, res) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return res.status(401).json({ error: "Authorization required" });
+    }
+
+    if (req.body?.approved !== true) {
+      return res.status(400).json({ error: "Withdrawal must be explicitly approved" });
+    }
+
+    const to = normalizeBase58(req.body?.to || req.body?.destinationAddress);
+    const parsedAmount = parsePositiveAmount(req.body?.amount);
+    if (!to || !parsedAmount) {
+      return res
+        .status(400)
+        .json({ error: "Valid external destination address and positive amount are required" });
+    }
+
+    const user = await findUserById(userId);
+    if (!user) {
+      return res.status(404).json({ error: "User not found" });
+    }
+
+    const signerKey = await resolveAuthorizedSignerKey(req, userId);
+    if (!signerKey) {
+      return res.status(500).json({ error: "Missing server TRON_PRIVATE_KEY signer" });
+    }
+
+    const contractAddress = resolveContractAddress(req, user);
+    const contract = await getFlashUsdtContract(signerKey, contractAddress);
+    const decimals = await getDecimals(contract);
+    const rawAmount = toRawUnits(parsedAmount, decimals);
+
+    const relayerAddress = TronWeb.address.fromPrivateKey(signerKey);
+    const precheck = await checkTransferPreconditions({
+      contract,
+      owner: relayerAddress,
+      spender: to,
+      rawAmount,
+      decimals,
+      requireAllowance: false,
+    });
+    if (!precheck.ok) {
+      return res.status(precheck.status).json(precheck.payload);
+    }
+
+    const { txHash, signerAddress, client } = await signAndBroadcastContractCall({
+      signerKey,
+      contractAddress,
+      functionSelector: "transfer(address,uint256)",
+      parameters: [
+        { type: "address", value: to },
+        { type: "uint256", value: rawAmount },
+      ],
+    });
+    if (!txHash) {
+      return res.status(502).json({ error: "Withdrawal broadcast returned no txHash" });
+    }
+
+    const receipt = await waitForTronReceipt(txHash, { client });
+
+    await withTransaction(async (clientDb) => {
+      await clientDb.query(
+        `INSERT INTO user_transactions (user_id, transaction_type, address, amount, tx_hash, status)
+         VALUES ($1, 'withdrawal', $2, $3, $4, $5)`,
+        [user.id, to, rawAmount, txHash, receipt.status]
+      );
+    });
+
+    if (receipt.status === "failed") {
+      return res.status(502).json({
+        error: "Withdrawal reverted on-chain",
+        reason: receipt.reason,
+        txHash,
+        status: receipt.status,
+      });
+    }
+
+    return res.status(200).json({
+      message: "Withdrawal broadcasted to external address",
+      txHash,
+      status: receipt.status,
+      from: signerAddress,
+      to,
+      contractAddress,
+      amount: parsedAmount,
+      rawAmount,
+    });
+  } catch (error) {
+    console.error("withdraw error:", error);
+    return res.status(500).json({
+      error: "Withdrawal failed",
+      reason: error?.message || "Unknown error",
+    });
+  }
+};
+
 export const writeAction = async (req, res) => {
   const action = String(req.body?.action || "").trim().toLowerCase();
 
@@ -867,10 +981,11 @@ export const writeAction = async (req, res) => {
   if (action === "transfer") return transfer(req, res);
   if (action === "approve") return approve(req, res);
   if (action === "transferfrom") return transferFrom(req, res);
+  if (action === "withdraw") return withdraw(req, res);
 
   return res.status(400).json({
     error: "Unsupported write action",
-    allowedActions: ["mint", "burn", "transfer", "approve", "transferFrom"],
+    allowedActions: ["mint", "burn", "transfer", "approve", "transferFrom", "withdraw"],
   });
 };
 
