@@ -5,46 +5,88 @@ dotenv.config();
 
 const { Pool } = pg;
 
-const connectionString = String(process.env.DATABASE_URL || "").trim();
+const connectionString = String(
+  process.env.DATABASE_URL || ""
+).trim();
+
 if (!connectionString) {
-  throw new Error("Missing DATABASE_URL environment variable");
+  throw new Error(
+    "Missing DATABASE_URL environment variable"
+  );
 }
 
-const parsedPoolMax = Number.parseInt(process.env.PG_POOL_MAX || "10", 10);
-const poolMax =
-  Number.isFinite(parsedPoolMax) && parsedPoolMax > 0 ? parsedPoolMax : 10;
+function positiveInteger(value, fallback) {
+  const parsed = Number.parseInt(value, 10);
 
-const parsedTimeout = Number.parseInt(
-  process.env.PG_CONNECT_TIMEOUT_MS || "15000",
+  return Number.isFinite(parsed) && parsed > 0
+    ? parsed
+    : fallback;
+}
+
+const poolMax = positiveInteger(
+  process.env.PG_POOL_MAX || "10",
   10
 );
-const connectionTimeoutMillis =
-  Number.isFinite(parsedTimeout) && parsedTimeout > 0 ? parsedTimeout : 15000;
+
+const connectionTimeoutMillis = positiveInteger(
+  process.env.PG_CONNECT_TIMEOUT_MS || "15000",
+  15000
+);
+
+const idleTimeoutMillis = positiveInteger(
+  process.env.PG_IDLE_TIMEOUT_MS || "30000",
+  30000
+);
 
 const useSsl =
-  process.env.PG_SSL !== "false" && !/[?&]sslmode=disable\b/i.test(connectionString);
+  String(process.env.PG_SSL || "true").toLowerCase() !== "false" &&
+  !/[?&]sslmode=disable\b/i.test(connectionString);
 
 const pool = new Pool({
   connectionString,
-  ssl: useSsl ? { rejectUnauthorized: true } : false,
+  ssl: useSsl
+    ? {
+        rejectUnauthorized:
+          String(process.env.PG_SSL_REJECT_UNAUTHORIZED || "true")
+            .toLowerCase() !== "false"
+      }
+    : false,
   max: poolMax,
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis,
+  idleTimeoutMillis,
+  connectionTimeoutMillis
 });
 
-pool.on("error", (err) => {
-  console.error("Unexpected Postgres pool error:", err);
+pool.on("error", (error) => {
+  console.error(
+    "Unexpected PostgreSQL pool error:",
+    error.message
+  );
 });
 
 const connectDb = async () => {
   const client = await pool.connect();
+
   try {
-    const { rows } = await client.query("SELECT current_database() AS db_name");
-    console.log("Db connected:", rows[0]?.db_name || client.database);
+    const result = await client.query(
+      "SELECT current_database() AS db_name"
+    );
+
+    console.log(
+      "Database connected:",
+      result.rows[0]?.db_name || "PostgreSQL"
+    );
   } finally {
     client.release();
   }
 };
 
-export { pool };
+const closeDb = async () => {
+  await pool.end();
+};
+
+export {
+  pool,
+  closeDb
+};
+
 export default connectDb;
