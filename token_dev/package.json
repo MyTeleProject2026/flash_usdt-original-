@@ -1,16 +1,16 @@
 {
-  "name": "token_dev",
+  "name": "flashusdt-token-dev",
   "version": "1.0.0",
   "private": true,
-  "description": "TRON contract artifacts and deployment bridge",
   "scripts": {
     "compile": "tronbox compile",
-    "migrate": "tronbox migrate"
+    "migrate": "tronbox migrate",
+    "migrate:shasta": "tronbox migrate --network shasta",
+    "migrate:mainnet": "tronbox migrate --network mainnet",
+    "test": "tronbox test"
   },
+  "dependencies": {},
   "devDependencies": {
-    "tronbox": "^4.11.0"
-  },
-  "engines": {
-    "node": ">=20"
+    "tronbox": "^4.5.1"
   }
 }
