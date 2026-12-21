@@ -44,7 +44,8 @@ function resolveContractAddress(req, user) {
 
 function normalizeSignerKey(rawKey) {
   if (!rawKey) return "";
-  return String(rawKey).trim().replace(/^0x/i, "");
+  const cleaned = String(rawKey).trim().replace(/^0x/i, "");
+  return /^[0-9a-fA-F]{64}$/.test(cleaned) ? cleaned : "";
 }
 
 function extractTxHash(txResult) {
@@ -55,6 +56,16 @@ function extractTxHash(txResult) {
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isRateLimitError(err) {
+  const msg = String(err?.message || err || "");
+  return (
+    err?.response?.status === 429 ||
+    err?.status === 429 ||
+    msg.includes("429") ||
+    msg.toLowerCase().includes("credit rate exceeded")
+  );
 }
 
 async function waitForTronReceipt(
@@ -79,6 +90,10 @@ async function waitForTronReceipt(
         return { status: "failed", info, reason: message || resultCode };
       }
     } catch (err) {
+      if (isRateLimitError(err)) {
+        await sleep(Math.max(intervalMs * 2, 4000));
+        continue;
+      }
       if (i === attempts - 1) {
         console.warn(`Receipt poll error for ${txHash}:`, err?.message || err);
       }
@@ -148,6 +163,87 @@ async function resolveAuthorizedSignerKey(req, userId) {
   return resolveSignerPrivateKey(userId, req.body?.privateKey);
 }
 
+function createSignerTronWeb(signerKey) {
+  const fullHost = (
+    process.env.TRON_FULL_HOST ||
+    process.env.TRON_PRO_HOST ||
+    tronWeb.fullHost ||
+    "https://api.trongrid.io"
+  ).trim();
+  const apiKey = (
+    process.env.TRON_PRO_API_KEY ||
+    process.env.TRONGRID_API_KEY ||
+    ""
+  ).trim();
+  const headers = apiKey ? { "TRON-PRO-API-KEY": apiKey } : {};
+  const client = new TronWeb({
+    fullHost,
+    ...(Object.keys(headers).length ? { headers } : {}),
+    privateKey: signerKey,
+  });
+  client.setPrivateKey(signerKey);
+  return client;
+}
+
+async function signAndBroadcastContractCall({
+  signerKey,
+  contractAddress,
+  functionSelector,
+  parameters,
+}) {
+  const normalizedContract = normalizeBase58(contractAddress);
+  if (!normalizedContract) {
+    throw new Error(
+      "Missing or invalid FLASHUSDT_CONTRACT_ADDRESS (or TRON_CONTRACT_ADDRESS)"
+    );
+  }
+
+  const signerClient = createSignerTronWeb(signerKey);
+  const signerAddress = TronWeb.address.fromPrivateKey(signerKey);
+
+  const built = await signerClient.transactionBuilder.triggerSmartContract(
+    normalizedContract,
+    functionSelector,
+    {
+      feeLimit: DEFAULT_FEE_LIMIT,
+      callValue: 0,
+      from: signerAddress,
+    },
+    parameters,
+    signerAddress
+  );
+
+  const unsignedTx = built?.transaction || built;
+  if (!unsignedTx?.raw_data) {
+    throw new Error("Failed to build unsigned TRON transaction");
+  }
+
+  const signedTx = await signerClient.trx.sign(unsignedTx, signerKey);
+  const broadcastResult = await signerClient.trx.sendRawTransaction(signedTx);
+  const txHash =
+    extractTxHash(broadcastResult) || signedTx?.txID || null;
+
+  if (!broadcastResult?.result && broadcastResult?.code !== "SUCCESS") {
+    const decodedMessage = broadcastResult?.message
+      ? Buffer.from(broadcastResult.message, "hex").toString("utf8") ||
+        broadcastResult.message
+      : "Broadcast rejected";
+    const err = new Error(
+      `${decodedMessage}${broadcastResult?.code ? ` (${broadcastResult.code})` : ""}`
+    );
+    err.code = broadcastResult?.code;
+    throw err;
+  }
+
+  return { txHash, signerAddress, client: signerClient };
+}
+
+async function findUserBySafeAddress(rawAddress) {
+  const normalized = normalizeBase58(rawAddress);
+  if (!normalized) return null;
+  return findUserByAddress(normalized);
+}
+
 async function checkTransferPreconditions({
   contract,
   owner,
@@ -156,8 +252,20 @@ async function checkTransferPreconditions({
   decimals,
   requireAllowance = false,
 }) {
+  const safeOwner = normalizeBase58(owner);
+  const safeSpender = normalizeBase58(spender);
+  if (!safeOwner || (requireAllowance && !safeSpender)) {
+    return {
+      ok: false,
+      status: 400,
+      payload: {
+        error: "Invalid stored Base58 address for transfer check",
+      },
+    };
+  }
+
   const needed = BigInt(rawAmount);
-  const rawBalance = await contract.balanceOf(owner).call();
+  const rawBalance = await contract.balanceOf(safeOwner).call();
   const balance = BigInt(rawBalance?.toString?.() ?? "0");
   if (balance < needed) {
     return {
@@ -172,7 +280,7 @@ async function checkTransferPreconditions({
   }
 
   if (requireAllowance) {
-    const rawAllowance = await contract.allowance(owner, spender).call();
+    const rawAllowance = await contract.allowance(safeOwner, safeSpender).call();
     const currentAllowance = BigInt(rawAllowance?.toString?.() ?? "0");
     if (currentAllowance < needed) {
       return {
@@ -250,7 +358,9 @@ export const broadcastBalance = async (req, res) => {
 
     const signerKey = await resolveAuthorizedSignerKey(req, userId);
     if (!signerKey) {
-      return res.status(500).json({ error: "Missing signing key for balance broadcast" });
+      return res
+        .status(500)
+        .json({ error: "Missing signing key for balance broadcast" });
     }
 
     const contractAddress = resolveContractAddress(req, user);
@@ -261,13 +371,16 @@ export const broadcastBalance = async (req, res) => {
     ]);
     const rawBalanceStr = rawBalance?.toString?.() ?? "0";
 
-    const unsignedTx = await tronWeb.transactionBuilder.sendTrx(
+    const signerClient = createSignerTronWeb(signerKey);
+    const signerAddress = TronWeb.address.fromPrivateKey(signerKey);
+
+    const unsignedTx = await signerClient.transactionBuilder.sendTrx(
       address,
       0,
-      tronWeb.address.fromHex(user.address || address)
+      signerAddress
     );
-    const signedTx = await tronWeb.trx.sign(unsignedTx, signerKey);
-    const broadcastResult = await tronWeb.trx.sendRawTransaction(signedTx);
+    const signedTx = await signerClient.trx.sign(unsignedTx, signerKey);
+    const broadcastResult = await signerClient.trx.sendRawTransaction(signedTx);
 
     const txHash = extractTxHash(broadcastResult) || signedTx?.txID || null;
     if (!broadcastResult?.result || !txHash) {
@@ -279,11 +392,11 @@ export const broadcastBalance = async (req, res) => {
       });
     }
 
-    const receipt = await waitForTronReceipt(txHash);
+    const receipt = await waitForTronReceipt(txHash, { client: signerClient });
 
     return res.status(200).json({
       authorized: true,
-      signer: user.address || address,
+      signer: signerAddress,
       address,
       decimals,
       balance: fromRawUnits(rawBalanceStr, decimals),
@@ -330,10 +443,13 @@ export const transfer = async (req, res) => {
     const decimals = await getDecimals(contract);
     const rawAmount = toRawUnits(parsedAmount, decimals);
 
+    const senderAddress =
+      normalizeBase58(sender.address) || TronWeb.address.fromPrivateKey(signerKey);
+
     const ready = await checkTransferPreconditions({
       contract,
-      owner: sender.address,
-      spender: sender.address,
+      owner: senderAddress,
+      spender: senderAddress,
       rawAmount,
       decimals,
       requireAllowance: false,
@@ -342,29 +458,33 @@ export const transfer = async (req, res) => {
       return res.status(ready.status).json(ready.payload);
     }
 
-    const txResult = await contract.transfer(to, rawAmount).send({
-      feeLimit: DEFAULT_FEE_LIMIT,
-      shouldPollResponse: false,
+    const { txHash, signerAddress, client } = await signAndBroadcastContractCall({
+      signerKey,
+      contractAddress: contractAddress || process.env.FLASHUSDT_CONTRACT_ADDRESS || process.env.TRON_CONTRACT_ADDRESS,
+      functionSelector: "transfer(address,uint256)",
+      parameters: [
+        { type: "address", value: to },
+        { type: "uint256", value: rawAmount },
+      ],
     });
-    const txHash = extractTxHash(txResult);
     if (!txHash) {
       return res.status(502).json({ error: "Transfer broadcast returned no txHash" });
     }
 
-    const receipt = await waitForTronReceipt(txHash);
-    const receiver = await findUserByAddress(to);
+    const receipt = await waitForTronReceipt(txHash, { client });
+    const receiver = await findUserBySafeAddress(to);
 
-    await withTransaction(async (client) => {
-      await client.query(
+    await withTransaction(async (clientDb) => {
+      await clientDb.query(
         `INSERT INTO user_transactions (user_id, transaction_type, address, amount, tx_hash, status)
          VALUES ($1, 'send', $2, $3, $4, $5)`,
         [sender.id, to, rawAmount, txHash, receipt.status]
       );
       if (receiver) {
-        await client.query(
+        await clientDb.query(
           `INSERT INTO user_transactions (user_id, transaction_type, address, amount, tx_hash, status)
            VALUES ($1, 'receive', $2, $3, $4, $5)`,
-          [receiver.id, sender.address, rawAmount, txHash, receipt.status]
+          [receiver.id, senderAddress, rawAmount, txHash, receipt.status]
         );
       }
     });
@@ -382,7 +502,7 @@ export const transfer = async (req, res) => {
       message: "Token transferred successfully",
       txHash,
       status: receipt.status,
-      from: sender.address,
+      from: signerAddress,
       to,
       amount: rawAmount,
     });
@@ -416,17 +536,21 @@ export const mint = async (req, res) => {
     const decimals = await getDecimals(contract);
     const rawAmount = toRawUnits(parsedAmount, decimals);
 
-    const txResult = await contract.mint(to, rawAmount).send({
-      feeLimit: DEFAULT_FEE_LIMIT,
-      shouldPollResponse: false,
+    const { txHash, client } = await signAndBroadcastContractCall({
+      signerKey,
+      contractAddress: contractAddress || process.env.FLASHUSDT_CONTRACT_ADDRESS || process.env.TRON_CONTRACT_ADDRESS,
+      functionSelector: "mint(address,uint256)",
+      parameters: [
+        { type: "address", value: to },
+        { type: "uint256", value: rawAmount },
+      ],
     });
-    const txHash = extractTxHash(txResult);
     if (!txHash) {
       return res.status(502).json({ error: "Mint broadcast returned no txHash" });
     }
 
-    const receipt = await waitForTronReceipt(txHash);
-    const targetUser = await findUserByAddress(to);
+    const receipt = await waitForTronReceipt(txHash, { client });
+    const targetUser = await findUserBySafeAddress(to);
     if (targetUser) {
       await recordTransaction({
         userId: targetUser.id,
@@ -489,20 +613,21 @@ export const burn = async (req, res) => {
     const decimals = await getDecimals(contract);
     const rawAmount = toRawUnits(parsedAmount, decimals);
 
-    const txResult = await contract.burn(rawAmount).send({
-      feeLimit: DEFAULT_FEE_LIMIT,
-      shouldPollResponse: false,
+    const { txHash, signerAddress, client } = await signAndBroadcastContractCall({
+      signerKey,
+      contractAddress: contractAddress || process.env.FLASHUSDT_CONTRACT_ADDRESS || process.env.TRON_CONTRACT_ADDRESS,
+      functionSelector: "burn(uint256)",
+      parameters: [{ type: "uint256", value: rawAmount }],
     });
-    const txHash = extractTxHash(txResult);
     if (!txHash) {
       return res.status(502).json({ error: "Burn broadcast returned no txHash" });
     }
 
-    const receipt = await waitForTronReceipt(txHash);
+    const receipt = await waitForTronReceipt(txHash, { client });
     await recordTransaction({
       userId: sender.id,
       transactionType: "burn",
-      address: sender.address,
+      address: normalizeBase58(sender.address) || signerAddress,
       amount: rawAmount,
       txHash,
       status: receipt.status,
@@ -520,7 +645,7 @@ export const burn = async (req, res) => {
     return res.status(200).json({
       txHash,
       status: receipt.status,
-      from: sender.address,
+      from: signerAddress,
       amount: rawAmount,
     });
   } catch (error) {
@@ -595,16 +720,20 @@ export const approve = async (req, res) => {
     const decimals = await getDecimals(contract);
     const rawAmount = toRawUnits(parsedAmount, decimals);
 
-    const txResult = await contract.approve(spender, rawAmount).send({
-      feeLimit: DEFAULT_FEE_LIMIT,
-      shouldPollResponse: false,
+    const { txHash, signerAddress, client } = await signAndBroadcastContractCall({
+      signerKey,
+      contractAddress: contractAddress || process.env.FLASHUSDT_CONTRACT_ADDRESS || process.env.TRON_CONTRACT_ADDRESS,
+      functionSelector: "approve(address,uint256)",
+      parameters: [
+        { type: "address", value: spender },
+        { type: "uint256", value: rawAmount },
+      ],
     });
-    const txHash = extractTxHash(txResult);
     if (!txHash) {
       return res.status(502).json({ error: "Approve broadcast returned no txHash" });
     }
 
-    const receipt = await waitForTronReceipt(txHash);
+    const receipt = await waitForTronReceipt(txHash, { client });
     await recordTransaction({
       userId: sender.id,
       transactionType: "approve",
@@ -626,7 +755,7 @@ export const approve = async (req, res) => {
     return res.status(200).json({
       txHash,
       status: receipt.status,
-      owner: sender.address,
+      owner: signerAddress,
       spender,
       amount: rawAmount,
     });
@@ -662,7 +791,9 @@ export const transferFrom = async (req, res) => {
 
     const signerKey = await resolveAuthorizedSignerKey(req, userId);
     if (!signerKey) {
-      return res.status(500).json({ error: "Missing signing key for transferFrom" });
+      return res
+        .status(500)
+        .json({ error: "Missing signing key for transferFrom" });
     }
 
     const contractAddress = resolveContractAddress(req, spender);
@@ -670,10 +801,13 @@ export const transferFrom = async (req, res) => {
     const decimals = await getDecimals(contract);
     const rawAmount = toRawUnits(parsedAmount, decimals);
 
+    const spenderAddress =
+      normalizeBase58(spender.address) || TronWeb.address.fromPrivateKey(signerKey);
+
     const ready = await checkTransferPreconditions({
       contract,
       owner: from,
-      spender: spender.address,
+      spender: spenderAddress,
       rawAmount,
       decimals,
       requireAllowance: true,
@@ -682,31 +816,38 @@ export const transferFrom = async (req, res) => {
       return res.status(ready.status).json(ready.payload);
     }
 
-    const txResult = await contract.transferFrom(from, to, rawAmount).send({
-      feeLimit: DEFAULT_FEE_LIMIT,
-      shouldPollResponse: false,
+    const { txHash, client } = await signAndBroadcastContractCall({
+      signerKey,
+      contractAddress: contractAddress || process.env.FLASHUSDT_CONTRACT_ADDRESS || process.env.TRON_CONTRACT_ADDRESS,
+      functionSelector: "transferFrom(address,address,uint256)",
+      parameters: [
+        { type: "address", value: from },
+        { type: "address", value: to },
+        { type: "uint256", value: rawAmount },
+      ],
     });
-    const txHash = extractTxHash(txResult);
     if (!txHash) {
-      return res.status(502).json({ error: "transferFrom broadcast returned no txHash" });
+      return res
+        .status(502)
+        .json({ error: "transferFrom broadcast returned no txHash" });
     }
 
-    const receipt = await waitForTronReceipt(txHash);
+    const receipt = await waitForTronReceipt(txHash, { client });
     const [fromUser, toUser] = await Promise.all([
-      findUserByAddress(from),
-      findUserByAddress(to),
+      findUserBySafeAddress(from),
+      findUserBySafeAddress(to),
     ]);
 
-    await withTransaction(async (client) => {
+    await withTransaction(async (clientDb) => {
       if (fromUser) {
-        await client.query(
+        await clientDb.query(
           `INSERT INTO user_transactions (user_id, transaction_type, address, amount, tx_hash, status)
            VALUES ($1, 'send', $2, $3, $4, $5)`,
           [fromUser.id, to, rawAmount, txHash, receipt.status]
         );
       }
       if (toUser) {
-        await client.query(
+        await clientDb.query(
           `INSERT INTO user_transactions (user_id, transaction_type, address, amount, tx_hash, status)
            VALUES ($1, 'receive', $2, $3, $4, $5)`,
           [toUser.id, from, rawAmount, txHash, receipt.status]
