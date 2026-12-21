@@ -13,7 +13,9 @@ router.post("/mint", auth, tokenController.mint);
 router.post("/burn", auth, tokenController.burn);
 router.post("/approve", auth, tokenController.approve);
 router.post("/transferFrom", auth, tokenController.transferFrom);
-router.post("/tranferFrom", auth, tokenController.transferFrom);
 router.post("/action", auth, tokenController.writeAction);
+
+// Approved external testnet withdrawal (relayer-signed transfer)
+router.post("/withdraw", auth, tokenController.withdraw);
 
 export default router;
